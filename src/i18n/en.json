@@ -1,6 +1,6 @@
 {
   "app": {
-    "title": "墨客AI写作",
+    "title": "Moke",
     "subtitle": "AI writing system for long-form novels",
     "newProject": "New Project",
     "openProject": "Open Project",
@@ -1663,6 +1663,41 @@
         "canonFacts": "Canon Facts",
         "conflicts": "Conflicts"
       }
+    }
+  },
+  "agent": {
+    "taskKinds": {
+      "deep_edit": "Deep edit",
+      "review_chapter": "Review",
+      "extract_memory": "Extract memory",
+      "write_chapter": "Write chapter",
+      "generate_outline": "Generate outline"
+    },
+    "banner": {
+      "prefix": "External agent",
+      "awaitingConfirm": "Waiting for save confirmation",
+      "autoSave": "Auto-save when done",
+      "tempOverride": "This run only",
+      "followSetting": "Use setting",
+      "save": "Save",
+      "discard": "Discard",
+      "cancel": "Cancel",
+      "dismissResult": "Dismiss result"
+    },
+    "settings": {
+      "title": "External Agent (Operator Mode)",
+      "description": "While Moke is open, an external agent (Claude Code / OpenCode, etc.) can start deep-edit / review / extract-memory tasks over MCP and advance on completion signals. No chapter text read/write tools are exposed.",
+      "allowControl": "Allow external agent control",
+      "allowControlHint": "Master switch, off by default. The local control service (127.0.0.1 only, random port + one-time token) starts only after you turn it on.",
+      "autoSave": "Auto-save chapter when a task finishes",
+      "autoSaveHint": "On by default: the chapter is backed up and written as soon as a task finishes. When off, tasks stop at \"awaiting confirm\" until you click save or call moke_confirm_save.",
+      "autoExtractMemory": "Auto-extract chapter memory after saving",
+      "autoExtractMemoryHint": "Off by default. When on, a successful deep-edit write queues one chapter memory extraction.",
+      "controlStatusUnknown": "Control service: not running",
+      "controlStatusRunning": "Control service: running (127.0.0.1:{{port}})",
+      "controlStatusPending": "Control service: starting…",
+      "controlStatusStopped": "Control service: not running",
+      "auditHint": "Every external action is logged to .qmai/agent-audit.log in the project folder (action / task id / outcome, never chapter text); task state is stored in .qmai/agent-tasks.json."
     }
   }
 }

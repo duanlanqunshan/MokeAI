@@ -3,6 +3,10 @@ import type { WikiProject } from "@/types/wiki"
 import type { LlmConfig, SearchApiConfig, EmbeddingConfig, MultimodalConfig, OutputLanguage, ProviderConfigs, ProxyConfig, ClipServerConfig, ScheduledImportConfig, SourceWatchConfig, NovelConfig, NovelTaskLlmConfig, RerankConfig } from "@/stores/wiki-store"
 import { DEFAULT_NOVEL_CONFIG, DEFAULT_NOVEL_TASK_LLM_CONFIG, DEFAULT_RERANK_CONFIG } from "@/stores/wiki-store"
 import { normalizeSourceWatchConfig } from "@/lib/source-watch-config"
+import {
+  normalizeAgentOperatorConfig,
+  type AgentOperatorConfig,
+} from "@/lib/agent/agent-settings"
 import { normalizePath } from "@/lib/path-utils"
 import { readFile, writeFile, fileExists } from "@/commands/fs"
 
@@ -171,6 +175,20 @@ export async function loadClipServerConfig(): Promise<ClipServerConfig> {
   const store = await getStore()
   const config = await store.get<ClipServerConfig>(CLIP_SERVER_CONFIG_KEY)
   return normalizeClipServerConfig(config)
+}
+
+const AGENT_OPERATOR_CONFIG_KEY = "agentOperatorConfig"
+
+export async function saveAgentOperatorConfig(config: AgentOperatorConfig): Promise<void> {
+  const store = await getStore()
+  await store.set(AGENT_OPERATOR_CONFIG_KEY, normalizeAgentOperatorConfig(config))
+  await store.save()
+}
+
+export async function loadAgentOperatorConfig(): Promise<AgentOperatorConfig> {
+  const store = await getStore()
+  const config = await store.get<AgentOperatorConfig>(AGENT_OPERATOR_CONFIG_KEY)
+  return normalizeAgentOperatorConfig(config)
 }
 
 const SCHEDULED_IMPORT_KEY_PREFIX = "scheduledImportConfig:"

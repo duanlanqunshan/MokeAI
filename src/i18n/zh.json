@@ -1526,5 +1526,40 @@
         "conflicts": "冲突与矛盾"
       }
     }
+  },
+  "agent": {
+    "taskKinds": {
+      "deep_edit": "深度改稿",
+      "review_chapter": "审稿",
+      "extract_memory": "提取记忆",
+      "write_chapter": "写新章",
+      "generate_outline": "生成大纲"
+    },
+    "banner": {
+      "prefix": "外部 Agent",
+      "awaitingConfirm": "等待确认保存",
+      "autoSave": "完成后自动保存",
+      "tempOverride": "本次临时",
+      "followSetting": "跟随设置",
+      "save": "保存",
+      "discard": "放弃",
+      "cancel": "中止",
+      "dismissResult": "收起结果"
+    },
+    "settings": {
+      "title": "外部 Agent（操作员模式）",
+      "description": "开着 Moke 窗口时，外部 Agent（Claude Code / OpenCode 等）可以通过 MCP 发起「深度改稿 / 审稿 / 提取记忆」任务并按完成信号推进；不给读写正文的接口。",
+      "allowControl": "允许外部 Agent 控制",
+      "allowControlHint": "总开关，默认关闭。打开后才启动本地控制服务（只绑 127.0.0.1，随机端口 + 一次性令牌）。",
+      "autoSave": "任务完成后自动保存章节",
+      "autoSaveHint": "默认开：任务完成直接备份并写回章节文件。关掉后任务会停在「待确认保存」，需要手点保存或调 moke_confirm_save 才落盘。",
+      "autoExtractMemory": "保存后自动提取章节记忆",
+      "autoExtractMemoryHint": "默认关。打开后深度改稿写回成功会自动排队一次章节记忆提取。",
+      "controlStatusUnknown": "控制服务：未启动",
+      "controlStatusRunning": "控制服务：运行中（127.0.0.1:{{port}}）",
+      "controlStatusPending": "控制服务：启动中…",
+      "controlStatusStopped": "控制服务：未启动",
+      "auditHint": "所有外部动作会记到项目目录 .qmai/agent-audit.log（动作 / 任务 id / 成败，不含正文）；任务状态记到 .qmai/agent-tasks.json。"
+    }
   }
 }

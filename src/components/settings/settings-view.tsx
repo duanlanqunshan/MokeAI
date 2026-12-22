@@ -19,6 +19,7 @@ import { useWikiStore } from "@/stores/wiki-store"
 import { isTauri } from "@/lib/platform"
 import { useChatStore } from "@/stores/chat-store"
 import { loadSourceWatchConfig, saveLanguage, loadNovelConfig, loadRerankConfig, normalizeClipServerConfig } from "@/lib/project-store"
+import { normalizeAgentOperatorConfig } from "@/lib/agent/agent-settings"
 import type { SettingsDraft, DraftSetter } from "./settings-types"
 import { normalizeSourceWatchConfig } from "@/lib/source-watch-config"
 import { LlmProviderSection } from "./sections/llm-provider-section"
@@ -81,6 +82,7 @@ function initialDraft(
   sourceWatch: ReturnType<typeof useWikiStore.getState>["sourceWatchConfig"],
   revisionFeedbackWindowConfig: ReturnType<typeof useWikiStore.getState>["revisionFeedbackWindowConfig"],
   novelConfig: ReturnType<typeof useWikiStore.getState>["novelConfig"],
+  agentOperator: ReturnType<typeof useWikiStore.getState>["agentOperatorConfig"],
   maxHistoryMessages: number,
   uiLanguage: string,
   projectPath?: string,
@@ -136,6 +138,9 @@ function initialDraft(
     proxyBypassLocal: proxy.bypassLocal,
     clipServerEnabled: clipServer.enabled,
     clipServerPort: clipServer.port,
+    agentAllowControl: agentOperator.allowControl,
+    agentAutoSave: agentOperator.autoSave,
+    agentAutoExtractMemory: agentOperator.autoExtractMemory,
     scheduledImportEnabled: scheduledImport.enabled,
     scheduledImportPath: displayPath,
     scheduledImportInterval: scheduledImport.interval,
@@ -173,6 +178,8 @@ export function SettingsView() {
   const setRevisionFeedbackWindowConfig = useWikiStore((s) => s.setRevisionFeedbackWindowConfig)
   const novelConfig = useWikiStore((s) => s.novelConfig)
   const setNovelConfig = useWikiStore((s) => s.setNovelConfig)
+  const agentOperatorConfig = useWikiStore((s) => s.agentOperatorConfig)
+  const setAgentOperatorConfig = useWikiStore((s) => s.setAgentOperatorConfig)
   const maxHistoryMessages = useChatStore((s) => s.maxHistoryMessages)
   const setMaxHistoryMessages = useChatStore((s) => s.setMaxHistoryMessages)
 
@@ -191,6 +198,7 @@ export function SettingsView() {
       sourceWatchConfig,
       revisionFeedbackWindowConfig,
       novelConfig,
+      agentOperatorConfig,
       maxHistoryMessages,
       i18n.language,
       project?.path,
@@ -269,6 +277,7 @@ export function SettingsView() {
         sourceWatchConfig,
         revisionFeedbackWindowConfig,
         novelConfig,
+        agentOperatorConfig,
         maxHistoryMessages,
         prev.uiLanguage,
         project?.path,
@@ -286,6 +295,7 @@ export function SettingsView() {
     sourceWatchConfig,
     revisionFeedbackWindowConfig,
     novelConfig,
+    agentOperatorConfig,
     maxHistoryMessages,
     project,
   ])
@@ -306,6 +316,7 @@ export function SettingsView() {
       saveSourceWatchConfig,
       saveRevisionFeedbackWindowConfig,
       saveNovelConfig,
+      saveAgentOperatorConfig,
     } = await import("@/lib/project-store")
 
     const newLlm = {
@@ -433,6 +444,18 @@ export function SettingsView() {
     setNovelConfig(draft.novelConfig)
     await saveNovelConfig(draft.novelConfig, project?.id, project?.path)
 
+    const newAgentOperator = normalizeAgentOperatorConfig({
+      allowControl: draft.agentAllowControl,
+      autoSave: draft.agentAutoSave,
+      autoExtractMemory: draft.agentAutoExtractMemory,
+    })
+    setAgentOperatorConfig(newAgentOperator)
+    await saveAgentOperatorConfig(newAgentOperator)
+    {
+      const { applyAgentOperatorConfig } = await import("@/lib/agent/agent-runtime")
+      applyAgentOperatorConfig(newAgentOperator)
+    }
+
     if (draft.uiLanguage !== i18n.language) {
       await i18n.changeLanguage(draft.uiLanguage)
       await saveLanguage(draft.uiLanguage)
@@ -453,6 +476,7 @@ export function SettingsView() {
     setSourceWatchConfig,
     setRevisionFeedbackWindowConfig,
     setNovelConfig,
+    setAgentOperatorConfig,
     scheduledImportConfig,
     setMaxHistoryMessages,
     outputLanguage,

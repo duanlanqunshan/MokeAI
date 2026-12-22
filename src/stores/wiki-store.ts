@@ -1,6 +1,10 @@
 ﻿import { create } from "zustand"
 import type { WikiProject, FileNode } from "@/types/wiki"
 import { DEFAULT_SOURCE_WATCH_CONFIG } from "@/lib/source-watch-config"
+import {
+  DEFAULT_AGENT_OPERATOR_CONFIG,
+  type AgentOperatorConfig,
+} from "@/lib/agent/agent-settings"
 import type { LintResult } from "@/lib/lint"
 import type { NovelReviewResult, ReviewLoadedContext } from "@/lib/novel/review-adapter"
 import type { DimensionReviewResult, SixReviewDimensionKey } from "@/lib/novel/dimension-review-adapter"
@@ -580,6 +584,7 @@ interface WikiState {
   outputLanguage: OutputLanguage
   proxyConfig: ProxyConfig
   clipServerConfig: ClipServerConfig
+  agentOperatorConfig: AgentOperatorConfig
   scheduledImportConfig: ScheduledImportConfig
   sourceWatchConfig: SourceWatchConfig
   novelMode: boolean
@@ -642,6 +647,7 @@ interface WikiState {
   setOutputLanguage: (lang: OutputLanguage) => void
   setProxyConfig: (config: ProxyConfig) => void
   setClipServerConfig: (config: ClipServerConfig) => void
+  setAgentOperatorConfig: (config: AgentOperatorConfig) => void
   setScheduledImportConfig: (config: ScheduledImportConfig) => void
   setSourceWatchConfig: (sourceWatchConfig: SourceWatchConfig) => void
   setNovelMode: (novelMode: boolean) => void
@@ -804,6 +810,8 @@ export const useWikiStore = create<WikiState>((set, get) => ({
     port: 19827,
   },
 
+  agentOperatorConfig: { ...DEFAULT_AGENT_OPERATOR_CONFIG },
+
   scheduledImportConfig: {
     enabled: false,
     path: "",
@@ -843,6 +851,7 @@ export const useWikiStore = create<WikiState>((set, get) => ({
   setOutputLanguage: (outputLanguage) => set({ outputLanguage }),
   setProxyConfig: (proxyConfig) => set({ proxyConfig }),
   setClipServerConfig: (clipServerConfig) => set({ clipServerConfig }),
+  setAgentOperatorConfig: (agentOperatorConfig) => set({ agentOperatorConfig }),
   setScheduledImportConfig: (scheduledImportConfig) => set({ scheduledImportConfig }),
   setSourceWatchConfig: (sourceWatchConfig) => set({ sourceWatchConfig }),
   setNovelMode: (novelMode) => set({ novelMode }),

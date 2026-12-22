@@ -1,3 +1,4 @@
+mod agent_control;
 mod clip_server;
 mod commands;
 mod http_stream;
@@ -31,6 +32,26 @@ fn set_clip_server_config(
 fn stop_clip_server() -> clip_server::ClipServerRuntimeConfig {
     clip_server::stop_clip_server();
     clip_server::get_runtime_config()
+}
+
+/// 外部 Agent「操作员模式」：按总开关启停本地控制服务，并同步当前项目路径。
+#[tauri::command]
+fn moke_control_apply(
+    enabled: bool,
+    project_path: Option<String>,
+) -> agent_control::AgentControlStatus {
+    agent_control::apply(enabled, project_path)
+}
+
+/// 前端分发完控制请求后回传响应（按请求 id 交还给等待中的 HTTP 线程）。
+#[tauri::command]
+fn moke_control_respond(id: String, response: serde_json::Value) -> bool {
+    agent_control::respond(&id, response)
+}
+
+#[tauri::command]
+fn moke_control_status() -> agent_control::AgentControlStatus {
+    agent_control::status()
 }
 
 /// Apply a proxy configuration to the process env immediately, so the
@@ -104,6 +125,8 @@ pub fn run() {
             app.manage(commands::codex_cli::CodexCliState::default());
             app.manage(commands::file_sync::FileSyncState::default());
             app.manage(http_stream::HttpStreamState::default());
+            // 外部 Agent 操作员模式的本地控制服务：登记 AppHandle（真正启动由前端总开关触发）
+            agent_control::init(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -133,6 +156,9 @@ pub fn run() {
             get_clip_server_config,
             set_clip_server_config,
             stop_clip_server,
+            moke_control_apply,
+            moke_control_respond,
+            moke_control_status,
             commands::vectorstore::vector_upsert,
             commands::vectorstore::vector_search,
             commands::vectorstore::vector_delete,
@@ -207,6 +233,9 @@ pub fn run() {
                         let _ = window.set_focus();
                     }
                 }
+            }
+            if let tauri::RunEvent::Exit = &event {
+                agent_control::shutdown();
             }
             let _ = (app, event); // suppress unused warnings on non-macOS
         });

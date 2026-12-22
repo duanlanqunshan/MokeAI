@@ -15,6 +15,7 @@ import { getNovelTaskLlmConfig } from "@/lib/novel/model-resolver"
 import { ModelSelectInput } from "../model-select-input"
 import { SecretInput } from "../secret-input"
 import type { SettingsDraft, DraftSetter } from "../settings-types"
+import { AgentOperatorBlock } from "./agent-operator-block"
 import type { CustomApiMode, LlmConfig, NovelConfig, NovelTaskLlmConfig } from "@/stores/wiki-store"
 
 interface Props {
@@ -888,6 +889,8 @@ export function NovelSection({ draft, setDraft }: Props) {
             </div>
           </div>
         </div>
+
+        <AgentOperatorBlock draft={draft} setDraft={setDraft} />
 
         <div className="space-y-2">
           <Label>{t("novel.export.title")}</Label>

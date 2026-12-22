@@ -132,6 +132,9 @@ function App() {
         setLoading(false)
         void checkForAppUpdate()
         void initAnalytics()
+        void import("@/lib/agent/agent-runtime")
+          .then(({ initAgentRuntime }) => initAgentRuntime())
+          .catch((err) => console.warn("初始化外部 Agent 运行时失败:", err))
       }
     }
     init()
@@ -174,6 +177,10 @@ function App() {
     setActiveView("wiki")
     useWikiStore.getState().bumpDataVersion()
     await saveLastProject(proj)
+
+    import("@/lib/agent/agent-runtime")
+      .then(({ onAgentProjectChanged }) => onAgentProjectChanged())
+      .catch((err) => console.warn("刷新外部 Agent 任务队列失败:", err))
 
     if (isTauri()) {
       try {
@@ -322,6 +329,9 @@ function App() {
     setProject(null)
     setFileTree([])
     setSelectedFile(null)
+    import("@/lib/agent/agent-runtime")
+      .then(({ onAgentProjectChanged }) => onAgentProjectChanged())
+      .catch(() => {})
   }
 
   if (loading) {

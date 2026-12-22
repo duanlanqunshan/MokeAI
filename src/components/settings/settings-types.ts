@@ -63,6 +63,11 @@ export interface SettingsDraft {
   clipServerEnabled: boolean
   clipServerPort: number
 
+  // 外部 Agent（操作员模式）— 全局开关，持久化在 app-state.json
+  agentAllowControl: boolean
+  agentAutoSave: boolean
+  agentAutoExtractMemory: boolean
+
   // Scheduled Import
   scheduledImportEnabled: boolean
   scheduledImportPath: string
