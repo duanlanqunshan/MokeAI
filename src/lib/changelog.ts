@@ -7,6 +7,31 @@ export interface ChangelogEntry {
   }
 }
 
+const TWO_POINT_TWO_TWENTY_ONE_CHANGELOG: ChangelogEntry = {
+  version: "2.2.21",
+  date: "2026-12-08",
+  highlights: {
+    en: [
+      "Renamed to Moke: the English display name is now Moke (Chinese keeps \"墨客\"); window title, product name, executable and portable/installer assets are unified as Moke (Moke.exe, Moke_<version>_windows_X64.exe and so on). App identifier, repository and update source stay unchanged, so existing user settings and keys are untouched.",
+      "Forced preview reload after writing back: once a chapter saves successfully the preview panel re-reads from disk, fixing \"save reported success but the reading pane still shows the old text\".",
+      "Write-back success message keeps the chapter text and names the target chapter, so it is clear which chapter was saved.",
+      "Deep edit and review now auto-retry on dropped connections or empty responses, behind a failure guard: a disconnect is no longer treated as success and never writes back a half-finished result.",
+      "Tolerant patch parsing for deep edits: incomplete or malformed patch blocks are still salvaged into usable edits instead of failing the whole run.",
+      "Fixed the wrong-chapter lock: an edit only touches the requested chapter and can no longer modify a neighbouring one; chapter-title generation and cleanup were tightened so titles and rule text stop leaking into the prose.",
+      "Material import and context improvements: long documents are structure-planned in batches with custom categories, plus a text diff view and shareable review summaries.",
+    ],
+    zh: [
+      "更名 Moke：英文显示名改为 Moke，中文保留「墨客」；窗口标题、产品名、可执行文件与便携包/安装包产物（Moke.exe、Moke_<版本>_windows_X64.exe 等）统一为 Moke；应用标识、仓库与更新源保持不变，已安装用户的配置与密钥不受影响。",
+      "写回后预览强制重载：保存章节成功后预览面板从磁盘重新读取，修复「保存提示成功但阅读区仍是旧正文」。",
+      "写回成功消息保留正文：保存成功后的提示仍显示本章正文，并标明写入的目标章节。",
+      "深度改稿与审稿在连接中断或空响应时自动重试，并加入失败守卫：断连不再被当作成功，也不会把半截结果写回。",
+      "改稿补丁解析宽松容错：模型返回不完整或格式跑偏的补丁块时仍能提取可用修改，不再整轮失败。",
+      "修复目标章号误锁：改稿只作用于指定章节，避免误改相邻章节；章节标题生成与清洗收紧，标题与规则文本不再混进正文。",
+      "资料导入与上下文优化：长文档结构分析支持分批规划与自定义分类，新增正文差异对比与审稿结果分享摘要。",
+    ],
+  },
+}
+
 const TWO_POINT_TWO_TWENTY_CHANGELOG: ChangelogEntry = {
   version: "2.2.20",
   date: "2026-11-03",
@@ -417,6 +442,7 @@ export const CHANGELOG: ChangelogEntry[] = [
 ]
 
 export function currentVersionChangelog(version: string): ChangelogEntry[] {
+  if (version === TWO_POINT_TWO_TWENTY_ONE_CHANGELOG.version) return [TWO_POINT_TWO_TWENTY_ONE_CHANGELOG]
   if (version === TWO_POINT_TWO_TWENTY_CHANGELOG.version) return [TWO_POINT_TWO_TWENTY_CHANGELOG]
   if (version === TWO_POINT_TWO_NINETEEN_CHANGELOG.version) return [TWO_POINT_TWO_NINETEEN_CHANGELOG]
   if (version === TWO_POINT_TWO_FIFTEEN_CHANGELOG.version) return [TWO_POINT_TWO_FIFTEEN_CHANGELOG]
@@ -439,6 +465,7 @@ export function currentVersionChangelog(version: string): ChangelogEntry[] {
 
 export function allChangelog(): ChangelogEntry[] {
   return [
+    TWO_POINT_TWO_TWENTY_ONE_CHANGELOG,
     TWO_POINT_TWO_TWENTY_CHANGELOG,
     TWO_POINT_TWO_NINETEEN_CHANGELOG,
     TWO_POINT_TWO_FIFTEEN_CHANGELOG,

@@ -1,4 +1,4 @@
-﻿[package]
+[package]
 name = "llm-wiki"
 version = "2.2.21"
 description = "LLM Wiki - A personal knowledge base for LLM concepts"
@@ -12,7 +12,7 @@ name = "llm_wiki_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [[bin]]
-name = "qmai"
+name = "moke"
 path = "src/main.rs"
 
 [build-dependencies]

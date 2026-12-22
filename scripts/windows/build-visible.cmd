@@ -1,10 +1,10 @@
 @echo off
 setlocal
-title QMAI Portable Build
+title Moke Portable Build
 cd /d "%~dp0\..\.."
 
 echo ========================================
-echo QMAI Portable Build
+echo Moke Portable Build
 echo ========================================
 echo.
 echo This window shows live build progress.
@@ -19,7 +19,7 @@ if not "%EXIT_CODE%"=="0" (
     echo Build failed with exit code %EXIT_CODE%.
 ) else (
     echo Build finished successfully.
-    echo Output: D:\QMAI\release-portable\QMaiWrite.exe
+    echo Output: D:\QMAI\release-portable\Moke.exe
 )
 echo.
 pause

@@ -1,4 +1,4 @@
-# QMAI Windows portable build script
+# Moke Windows portable build script
 # Requires Rust and Node.js
 
 param(
@@ -14,7 +14,7 @@ $env:PATH = "$env:USERPROFILE\.cargo\bin;D:\QMAI\tools\protoc\bin;$env:PATH"
 $env:PROTOC = "D:\QMAI\tools\protoc\bin\protoc.exe"
 
 Write-Host "========================================" -ForegroundColor Cyan
-Write-Host "QMAI Portable Build" -ForegroundColor Cyan
+Write-Host "Moke Portable Build" -ForegroundColor Cyan
 Write-Host "========================================" -ForegroundColor Cyan
 Write-Host ""
 
@@ -100,7 +100,7 @@ Write-Host ""
 Write-Host "========================================" -ForegroundColor Green
 Write-Host "Build complete!" -ForegroundColor Green
 Write-Host "========================================" -ForegroundColor Green
-$exePath = "D:\QMAI\release-portable\QMaiWrite.exe"
+$exePath = "D:\QMAI\release-portable\Moke.exe"
 if (Test-Path $exePath) {
     $fileInfo = Get-Item $exePath
     Write-Host "Output: $exePath" -ForegroundColor White

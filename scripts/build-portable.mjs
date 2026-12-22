@@ -2,18 +2,19 @@ import { cpSync, existsSync, mkdirSync, statSync, writeFileSync, renameSync } fr
 import { readFile } from "node:fs/promises"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { copyDirUnicodeSafe } from "./lib/unicode-safe-copy.mjs"
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const pkg = JSON.parse(await readFile(resolve(root, "package.json"), "utf8"))
 
-const releaseExe = resolve(root, "src-tauri/target/release/qmai.exe")
-const portableDevExe = resolve(root, "src-tauri/target/portable-dev/qmai.exe")
+const releaseExe = resolve(root, "src-tauri/target/release/moke.exe")
+const portableDevExe = resolve(root, "src-tauri/target/portable-dev/moke.exe")
 const sourceExe = existsSync(releaseExe) ? releaseExe : portableDevExe
 const releasePdfium = resolve(root, "src-tauri/target/release/pdfium/pdfium.dll")
 const portableDevPdfium = resolve(root, "src-tauri/target/portable-dev/pdfium/pdfium.dll")
 const sourcePdfium = sourceExe === releaseExe ? releasePdfium : portableDevPdfium
 const outDir = resolve(root, "release-portable")
-const outExe = resolve(outDir, "QMaiWrite.exe")
+const outExe = resolve(outDir, "Moke.exe")
 const outPdfium = resolve(outDir, "pdfium/pdfium.dll")
 const outSkillDir = resolve(outDir, "NvwaSKILL")
 const manifest = resolve(outDir, "version-info.json")
@@ -24,14 +25,15 @@ if (!existsSync(sourceExe)) {
 }
 
 // 只备份，不删除旧版本或用户放入的文件。
-if (existsSync(outDir)) cpSync(outDir, backupDir, { recursive: true, errorOnExist: true, force: false })
+// 注意：这里不能用 fs.cpSync —— Windows 上目标路径含中文时 cpSync 会写出乱码目录（见 scripts/lib/unicode-safe-copy.mjs）。
+if (existsSync(outDir)) copyDirUnicodeSafe(outDir, backupDir)
 
 mkdirSync(outDir, { recursive: true })
 
 // 复制 exe，处理被占用的情况
 try {
   if (existsSync(outExe)) {
-    const backupExe = resolve(outDir, `QMaiWrite-old-${Date.now()}.exe`)
+    const backupExe = resolve(outDir, `Moke-old-${Date.now()}.exe`)
     renameSync(outExe, backupExe)
   }
   cpSync(sourceExe, outExe)

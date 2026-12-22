@@ -9,12 +9,12 @@ describe("release notes for updater manifest", () => {
   it("uses the full Chinese changelog for the current package version", async () => {
     const notes = await buildCurrentReleaseNotes()
 
-    expect(notes).not.toMatch(/^QMAI [\d.]+ 发布版本$/)
+    expect(notes).not.toMatch(/^Moke [\d.]+ 发布版本$/)
     expect(notes).toContain("1. ")
-    // 当前版本（2.2.20）的核心修复关键词；版本演进时随 changelog 同步更新
-    expect(notes).toContain("通道健康探测")
-    expect(notes).toContain("返修长度守卫")
-    expect(notes).toContain("创作依据说明")
+    // 当前版本（2.2.21）的核心修复关键词；版本演进时随 changelog 同步更新
+    expect(notes).toContain("更名 Moke")
+    expect(notes).toContain("预览强制重载")
+    expect(notes).toContain("目标章号")
     expect(notes.split("\n")).toHaveLength(7)
     expect(notes).not.toContain(".codex-temp")
   })

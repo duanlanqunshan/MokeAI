@@ -16,7 +16,7 @@ const GUIDE_LINKS = [
     icon: FileText,
   },
   {
-    title: "青幕AI小说介绍",
+    title: "墨客AI小说介绍",
     description: "了解小说写作模式、章节库、大纲库和记忆能力。",
     url: "https://tcnk9ik08e1c.feishu.cn/wiki/AX0cwcCL5it4fFkAi01c4oA5nFb?from=from_copylink",
     icon: Sparkles,

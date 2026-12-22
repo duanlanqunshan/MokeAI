@@ -4,9 +4,10 @@ import { allChangelog, currentVersionChangelog } from "./changelog"
 describe("changelog", () => {
   it("shows the 2.2.13 release before earlier visible releases", () => {
     const entries = allChangelog()
-    expect(entries[0].version).toBe("2.2.20")
-    expect(entries[1].version).toBe("2.2.19")
-    const versions = entries.slice(2).map((entry) => entry.version)
+    expect(entries[0].version).toBe("2.2.21")
+    expect(entries[1].version).toBe("2.2.20")
+    expect(entries[2].version).toBe("2.2.19")
+    const versions = entries.slice(3).map((entry) => entry.version)
 
     expect(versions[0]).toBe("2.2.15")
     expect(versions[1]).toBe("2.2.13")
@@ -53,6 +54,22 @@ describe("changelog", () => {
     expect(zh).toContain("返修长度守卫")
     expect(zh).toContain("创作依据说明")
     expect(zh).toContain("空内容保存守卫")
+  })
+
+  it("returns the 2.2.21 changelog entry for the Moke rename and edit stability fixes", () => {
+    const release = currentVersionChangelog("2.2.21")[0]
+    const zh = release.highlights.zh.join("\n")
+    const en = release.highlights.en.join("\n")
+
+    expect(release.version).toBe("2.2.21")
+    expect(release.highlights.zh).toHaveLength(7)
+    expect(release.highlights.en).toHaveLength(7)
+    expect(zh).toContain("更名 Moke")
+    expect(zh).toContain("预览强制重载")
+    expect(zh).toContain("目标章号")
+    expect(zh).toContain("补丁")
+    expect(en).toContain("Moke")
+    expect(en).toContain("preview")
   })
 
   it("returns the 2.2.0 changelog entry", () => {
