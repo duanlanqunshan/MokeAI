@@ -8,7 +8,7 @@ import { normalizeEndpoint } from "@/lib/endpoint-normalizer"
 
 /** 按实际端点区分能力，不能把所有带 glm 字样的模型当成同一种协议。
  *  仅用于 NIM 端点的请求体协议适配（reasoning_effort 档位），与输出额度无关。 */
-function isAlwaysThinkingNimGlm(config: Pick<LlmConfig, "provider" | "model" | "customEndpoint" | "apiMode">): boolean {
+export function isAlwaysThinkingNimGlm(config: Pick<LlmConfig, "provider" | "model" | "customEndpoint" | "apiMode">): boolean {
   if (config.provider !== "custom" || (config.apiMode && config.apiMode !== "chat_completions")) return false
   if (!/(?:^|\/)glm-5\.3-flash$/i.test(config.model.trim())) return false
   try {

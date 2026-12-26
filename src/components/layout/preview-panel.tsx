@@ -952,40 +952,120 @@ export function PreviewPanel() {
   const handleDeAiProcess = useCallback(async () => {
     if (!fileContent.trim()) return
     setDeAiProcessing(true)
+    setSaveStatus("")
     const llmConfig = useWikiStore.getState().llmConfig
     if (!hasUsableLlm(llmConfig)) {
+      setSaveStatus("未配置可用的 AI 模型，无法执行去AI味")
       setDeAiProcessing(false)
       return
     }
-    const { loadCustomDeAiSkill } = await import("@/lib/novel/de-ai-adapter")
+    const { loadCustomDeAiSkill, computeWholeChapterDeAiOverrides, DE_AI_WHOLE_CHAPTER_TIMEOUT_MS } =
+      await import("@/lib/novel/de-ai-adapter")
+    const { nextReasoningOutputBudget } = await import("@/lib/generation-budget")
+    const { isReasoningOnlyResponseError } = await import("@/lib/llm-errors")
     const customDeAiSkill = await loadCustomDeAiSkill(project?.path)
     const source = fileContent
-    let result = ""
-    try {
-      await streamChat(
-        llmConfig,
-        buildDeAiRewriteMessages(source, customDeAiSkill || undefined),
-        {
-          onToken: (token) => {
-            result += token
-          },
-          onDone: () => {
-            setDeAiSourceContent(source)
-            setDeAiCandidateContent(result)
-            setDeAiPreviewOpen(true)
-            setDeAiProcessing(false)
-          },
-          onError: (error) => {
-            console.error("去AI味处理失败:", error)
-            setDeAiProcessing(false)
-          },
-        },
-      )
-    } catch (err) {
-      console.error("去AI味处理失败:", err)
+    // 2026-12-25 修复：思考型模型（NVIDIA 端点 GLM-5.3 思考无法关闭、DeepSeek 必思考）
+    // 会把默认 4096 的输出额度全部烧在思考上、正文 0 字（ReasoningOnlyResponseError）。
+    // 这里按正文长度给足「思考 + 正文」预算（对齐深度生成管线的预算模型）；
+    // 思考仍超出额度时按深度管线同款策略升级到 ceiling 重试一次；
+    // 并补上整章超时；失败一律在状态栏显式提示，不再静默。
+    let overrides = computeWholeChapterDeAiOverrides(source, llmConfig) ?? undefined
+    const timeoutMinutes = Math.round(DE_AI_WHOLE_CHAPTER_TIMEOUT_MS / 60000)
+    const timeoutMessage = `去AI味超时：${timeoutMinutes} 分钟未返回结果，已自动取消。请重试，或在设置中更换更快的模型。`
+    const failWith = (aborted: boolean, message: string) => {
+      console.error("去AI味处理失败:", message)
+      setSaveStatus(aborted ? timeoutMessage : `去AI味失败：${message}`)
       setDeAiProcessing(false)
     }
-  }, [fileContent])
+    let result = ""
+    let retried = false
+    // 2026-12-26 根因修复：NVIDIA 端点 GLM-5.3 做整章去AI味时单次思考固定烧 22k~24k
+    // token，初始 16384 额度下正文被 finish=length 截断（只剩 frontmatter/标题，
+    // 用户看到"空文章"）——截断结果曾被当"正常完成"直接弹预览框。现在：
+    // ① finish=length 一律视为失败（自动升额度重试）；② 判断"正文体"非空
+    // （剥掉 frontmatter/标题后，余下几行元数据不算正文）才允许弹预览。
+    const hasProseBody = (text: string) => {
+      const { body } = parseFrontmatter(text)
+      const { body: prose } = splitChapterHeading(body)
+      return prose.trim().length > 0
+    }
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const controller = new AbortController()
+      const timeoutId = setTimeout(() => controller.abort(), DE_AI_WHOLE_CHAPTER_TIMEOUT_MS)
+      result = ""
+      let failed: { aborted: boolean; error: unknown } | null = null
+      let settled = false
+      let finishReason: string | null | undefined = null
+      try {
+        await streamChat(
+          llmConfig,
+          buildDeAiRewriteMessages(source, customDeAiSkill || undefined),
+          {
+            onToken: (token) => {
+              result += token
+            },
+            onDone: (info) => {
+              settled = true
+              finishReason = info?.finishReason
+            },
+            onError: (error) => {
+              failed = { aborted: controller.signal.aborted, error }
+            },
+          },
+          controller.signal,
+          overrides,
+        )
+      } catch (err) {
+        failed = { aborted: controller.signal.aborted, error: err }
+      } finally {
+        clearTimeout(timeoutId)
+      }
+      const truncated = settled && finishReason === "length"
+      // 拿到完整且带正文体的结果：弹预览框（空正文/截断一律不进预览）
+      if (settled && !truncated && hasProseBody(result)) {
+        setDeAiSourceContent(source)
+        setDeAiCandidateContent(result)
+        setDeAiPreviewOpen(true)
+        setSaveStatus("")
+        setDeAiProcessing(false)
+        return
+      }
+      const failure = failed
+      // 没拿到可用正文且未重试过（非超时）：重试一次。
+      // - 思考-only / length 截断：按深度管线同款策略升级输出额度
+      // - 空正文（settled 无 error、非截断）：保持原参数重试
+      if (!retried && !(failure?.aborted)) {
+        if (truncated || (failure && isReasoningOnlyResponseError(failure.error))) {
+          const observed = failure && isReasoningOnlyResponseError(failure.error) ? failure.error.outputBudget : undefined
+          const retryBudget = nextReasoningOutputBudget(llmConfig, overrides?.max_tokens ?? 16384, observed)
+          overrides = { ...(overrides ?? {}), max_tokens: retryBudget }
+        }
+        retried = true
+        continue
+      }
+      if (failure) {
+        const message = failure.error instanceof Error ? failure.error.message : String(failure.error)
+        failWith(
+          failure.aborted,
+          isReasoningOnlyResponseError(failure.error)
+            ? "模型思考超出最大输出额度，加大额度重试后仍未返回正文。建议在设置中更换思考更节制的模型，或改用选区去AI味分段处理。"
+            : message,
+        )
+        return
+      }
+      if (truncated) {
+        failWith(
+          false,
+          "模型输出在最大额度内被截断（思考+正文超出额度），重试后仍不完整。该模型单次思考开销过大，建议在设置中更换模型，或改用选区去AI味分段处理。",
+        )
+        return
+      }
+      // settled 但正文体为空（重试过）：绝不弹空预览框
+      failWith(false, "模型返回了空正文（服务端偶发异常），自动重试后仍为空。请稍后重试，或在设置中更换模型。")
+      return
+    }
+  }, [fileContent, project?.path])
 
   const handleDeAiApply = useCallback(() => {
     setDeAiPreviewOpen(false)
