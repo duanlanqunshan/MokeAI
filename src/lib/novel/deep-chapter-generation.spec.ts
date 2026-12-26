@@ -615,6 +615,57 @@ describe("runDeepChapterGeneration", () => {
     expect(result.qualityStatus.chapterTitle).toMatchObject({ title: "戌末报单", source: "user" })
   })
 
+  it("章纲是 markdown 标题行（# 第 3 章 标题）时也能识别章名并纠正正文错标题", async () => {
+    const deps = createDeps()
+    const generateChapterTitles = vi.fn(async () => ["不应使用的标题"])
+    deps.generateChapterTitles = generateChapterTitles
+    deps.buildContextPack = vi.fn(async () => ({
+      ...contextPack,
+      outline: "# 第 3 章 权限边界\n\n【主视角】\n林渡接到新的授权边界任务。",
+    }))
+    const originalStream = deps.streamChat
+    deps.streamChat = vi.fn(async (config, messages: ChatMessage[], callbacks, signal, overrides) => {
+      const prompt = messages.map((message) => String(message.content)).join("\n")
+      // 初稿阶段：模型自创了一个错误标题
+      if (prompt.includes("初稿") && !prompt.includes("返修") && !prompt.includes("最终质检")) {
+        callbacks.onToken(`# 第3章 作者自创标题\n\n${chapterText("初稿正文内容")}`)
+        callbacks.onDone()
+        return
+      }
+      return originalStream(config, messages, callbacks, signal, overrides)
+    })
+
+    const result = await runDeepChapterGeneration(
+      { projectPath: "E:/Novel", userRequest: "生成第3章", chapterNumber: 3, llmConfig },
+      {},
+      deps,
+    )
+
+    expect(generateChapterTitles).not.toHaveBeenCalled()
+    expect(result.qualityStatus.chapterTitle).toMatchObject({ title: "权限边界", source: "outline" })
+    expect(result.finalContent).toContain("# 第3章 权限边界")
+    expect(result.finalContent).not.toContain("作者自创标题")
+  })
+
+  it("章纲只有占位名（# 第 3 章）时仍走 AI 自动命名", async () => {
+    const deps = createDeps()
+    const generateChapterTitles = vi.fn(async () => ["权限边界"])
+    deps.generateChapterTitles = generateChapterTitles
+    deps.buildContextPack = vi.fn(async () => ({
+      ...contextPack,
+      outline: "# 第 3 章\n\n【主视角】\n林渡接到新的授权边界任务。",
+    }))
+
+    const result = await runDeepChapterGeneration(
+      { projectPath: "E:/Novel", userRequest: "生成第3章", chapterNumber: 3, llmConfig },
+      {},
+      deps,
+    )
+
+    expect(generateChapterTitles).toHaveBeenCalled()
+    expect(result.qualityStatus.chapterTitle).toMatchObject({ title: "权限边界", source: "generated" })
+  })
+
   it("章纲已有名称时沿用名称且不调用自动命名", async () => {
     const deps = createDeps()
     const generateChapterTitles = vi.fn(async () => ["不应使用的标题"])

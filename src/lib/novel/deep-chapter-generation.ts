@@ -1936,11 +1936,18 @@ function extractTaskBriefTitle(taskBrief: string): string | null {
 
 function extractOutlineChapterTitle(outline: string, chapterNumber?: number): string | null {
   if (!chapterNumber) return null
-  const chapterPrefix = new RegExp(`^\\s*第\\s*${chapterNumber}\\s*章\\s*[:：]?\\s*`, "u")
+  // 2026-12-26 修复：章纲细分纲页的章节标题行是 markdown 标题格式
+  // （`# 第 3 章 权限边界`，且数字与「章」之间常带空格），旧正则只认行首
+  // 直接是「第N章」的行 → 这类章纲永远解析不出标题 → 掉到 AI 起名覆盖了
+  // 用户在章纲里写好的名称。现在允许前置 `#`、数字两侧空格；纯占位行
+  // （`# 第 3 章` 无实义标题）仍按"没给名称"处理（返回 null 走后续命名链）。
+  const chapterPrefix = new RegExp(`^\\s*(?:#{1,6}\\s*)?第\\s*${chapterNumber}\\s*章\\s*[:：]?\\s*`, "u")
   const chapterLine = outline.split(/\r?\n/).find((line) => chapterPrefix.test(line))
   if (!chapterLine) return null
   const titleAndEvents = chapterLine.replace(chapterPrefix, "").trim()
-  return titleAndEvents.split(/[，,。；;]/, 1)[0]?.trim() || null
+  const title = titleAndEvents.split(/[，,。；;]/, 1)[0]?.trim() || null
+  if (!title || isPlaceholderChapterTitle(title)) return null
+  return title
 }
 
 function ensureChapterHeading(content: string, taskBrief: string, chapterNumber?: number): string {
@@ -2046,12 +2053,14 @@ async function applyChapterTitleWorkflow(
   if (userTitle) {
     title = userTitle
     source = "user"
+  } else if (outlineTitle) {
+    // 2026-12-26 修复：章纲名称优先于旧文件标题——否则「重新生成」时旧文件
+    // 的错误标题（比如上一次 AI 起的名字）永远压着章纲名，章纲名覆盖不回去。
+    title = outlineTitle
+    source = "outline"
   } else if (storedTitle) {
     title = storedTitle
     source = "existing"
-  } else if (outlineTitle) {
-    title = outlineTitle
-    source = "outline"
   } else if (existingTitle) {
     title = existingTitle
     source = "existing"
@@ -2091,6 +2100,11 @@ async function applyChapterTitleWorkflow(
   }
   // 章纲/正式标题只负责锁定，不强行插入到原本无标题的正文；只有明确命名或占位章自动命名才新增标题。
   if (source === "user" || source === "generated") {
+    return { content: replaceLeadingHeadingWithChapterTitle(finalContent, input.chapterNumber, title), info }
+  }
+  // 2026-12-26 修复：章纲名是权威名称——正文若已有前导标题（例如模型自创的错标题），
+  // 必须纠正成章纲名；原本无标题时仍不强插（保持既有设计）。
+  if (source === "outline" && extractChapterHeading(finalContent)) {
     return { content: replaceLeadingHeadingWithChapterTitle(finalContent, input.chapterNumber, title), info }
   }
   return { content: finalContent, info }

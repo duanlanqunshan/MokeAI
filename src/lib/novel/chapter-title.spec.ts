@@ -43,6 +43,12 @@ describe("chapter title helpers", () => {
       .toEqual(["戌末报单", "车底夹层"])
   })
 
+  it("过滤模板化占位词（候选章节名 / 章节名称 等），不把它们当真实标题", () => {
+    expect(sanitizeChapterTitleCandidates("候选章节名\n长桌尽头的空位\n活人先坐直"))
+      .toEqual(["长桌尽头的空位", "活人先坐直"])
+    expect(sanitizeChapterTitleCandidates("章节名称\n示例标题\n第3章\n真正的标题")).toEqual(["真正的标题"])
+  })
+
   it("命名提示包含正文、章纲、风格、卷幕与既有标题样本", () => {
     const prompt = buildChapterTitlePrompt({
       chapterNumber: 2,

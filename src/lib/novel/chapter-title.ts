@@ -32,6 +32,16 @@ const GENERIC_TITLES = new Set([
   "新的危机",
   "未命名章节",
   "新章节",
+  // 2026-12-26：模型把指令词当标题输出（实测出现「候选章节名」被直接采用）
+  "候选章节名",
+  "候选章节名称",
+  "候选标题",
+  "章节名称",
+  "章节标题",
+  "本章标题",
+  "示例标题",
+  "待定",
+  "标题",
 ])
 
 function normalizeTitleForComparison(title: string): string {

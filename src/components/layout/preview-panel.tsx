@@ -226,10 +226,21 @@ export function PreviewPanel() {
 
     await writeFile(targetPath, normalized)
     if (targetPath !== path) {
+      // 2026-12-26 修复「另存了一份同名新文档」：迁移后必须清掉旧文件。旧文件在
+      // Windows 上可能被编辑器/watcher 短暂占用导致删除失败，这里补一次重试；
+      // 仍失败时明确提示，避免静默留下两份内容同源的文件。
       try {
         await deleteFile(path)
       } catch {
-        // 旧路径可能已被并发保存流程删除（ENOENT），忽略
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 300))
+          await deleteFile(path)
+        } catch {
+          const stillExists = await fileExists(path).catch(() => false)
+          if (stillExists) {
+            setSaveStatus(`旧文件未能自动清理（可能被占用），请手动删除：${path}`)
+          }
+        }
       }
       if (project) {
         try {
