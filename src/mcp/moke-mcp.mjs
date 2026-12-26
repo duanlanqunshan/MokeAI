@@ -1,4 +1,5 @@
-#!/usr/bin/env node
+// 由 node 启动（node src/mcp/moke-mcp.mjs，或 npm run mcp）；不写 shebang，
+// 因为测试模块转换会把首行 shebang 留在模块包装内部，导致 V8 解析失败。
 /**
  * Moke MCP 桥（零依赖）。
  *
