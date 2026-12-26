@@ -41,9 +41,14 @@ interface ChatMessageProps {
   onDiscardDraft?: () => void
   saveStatus?: string
   isSaving?: boolean
+  /** 2026-12-26：按单条审稿问题 AI 修改（片段级替换，人工确认后写入） */
+  onAiRewriteReviewIssue?: (issueIndex: number) => void
+  /** 2026-12-26：按勾选的多条审稿问题批量 AI 修改（跳过 = 不勾选） */
+  onAiRewriteReviewIssues?: (issueIndices: number[]) => void
+  aiRewriteIssueBusy?: boolean
 }
 
-export function ChatMessage({ message, isLastAssistant, onRegenerate, novelMode, projectPath, onSaveAsChapter, onRetryReview, isReviewing, onContinueNextChapter, onContinueUnfinished, saveStatus, isSaving }: ChatMessageProps) {
+export function ChatMessage({ message, isLastAssistant, onRegenerate, novelMode, projectPath, onSaveAsChapter, onRetryReview, isReviewing, onContinueNextChapter, onContinueUnfinished, saveStatus, isSaving, onAiRewriteReviewIssue, onAiRewriteReviewIssues, aiRewriteIssueBusy }: ChatMessageProps) {
   const isUser = message.role === "user"
   const isSystem = message.role === "system"
   const isAssistant = message.role === "assistant"
@@ -56,6 +61,28 @@ export function ChatMessage({ message, isLastAssistant, onRegenerate, novelMode,
     ? { user: "用户指定", outline: "来自章纲", existing: "沿用原章节", generated: "AI 生成", fallback: "占位回退" }[quality.chapterTitle.source]
     : ""
   const [hovered, setHovered] = useState(false)
+  // 2026-12-26：审稿详情批量 AI修改多选——默认全选，取消勾选某条 = 跳过不改（不生成、不写入）
+  const [uncheckedIssueIndices, setUncheckedIssueIndices] = useState<Set<number>>(() => new Set())
+  const selectedIssueIndices = reviewIssues
+    .map((_issue, index) => index)
+    .filter((index) => !uncheckedIssueIndices.has(index))
+  const allIssuesSelected = reviewIssues.length > 0 && selectedIssueIndices.length === reviewIssues.length
+  const toggleIssueSelected = (index: number) => {
+    setUncheckedIssueIndices((current) => {
+      const next = new Set(current)
+      if (next.has(index)) next.delete(index)
+      else next.add(index)
+      return next
+    })
+  }
+  const toggleSelectAllIssues = () => {
+    setUncheckedIssueIndices((current) => {
+      const selectedCount = reviewIssues.filter((_issue, index) => !current.has(index)).length
+      return selectedCount === reviewIssues.length
+        ? new Set(reviewIssues.map((_issue, index) => index))
+        : new Set<number>()
+    })
+  }
   const canResumeUnfinished = Boolean(
     novelMode && isLastAssistant && onContinueUnfinished && canContinueUnfinishedDeepChapter(message.content),
   )
@@ -93,7 +120,7 @@ export function ChatMessage({ message, isLastAssistant, onRegenerate, novelMode,
       </div>
       <div className="max-w-[82%] flex flex-col gap-2">
         <div
-          className={`overflow-hidden rounded-xl border text-sm shadow-sm ${
+          className={`overflow-clip rounded-xl border text-sm shadow-sm ${
             isUser
               ? "border-primary/30 bg-primary text-primary-foreground"
               : message.discarded
@@ -173,9 +200,41 @@ export function ChatMessage({ message, isLastAssistant, onRegenerate, novelMode,
                         查看审稿详情：{blockingIssueCount} 个阻断 / {nonBlockingIssueCount} 条非阻断建议
                       </summary>
                       <div className="mt-2 space-y-2">
+                        {novelMode && onAiRewriteReviewIssues && (
+                          <div className="sticky top-0 z-10 -mx-1 flex flex-wrap items-center gap-1.5 rounded-md border border-border/70 bg-background px-1.5 py-1 shadow-sm">
+                            <span className="text-muted-foreground">已选 {selectedIssueIndices.length}/{reviewIssues.length}</span>
+                            <button
+                              type="button"
+                              onClick={toggleSelectAllIssues}
+                              disabled={aiRewriteIssueBusy}
+                              className="rounded border border-border bg-background px-2 py-0.5 text-[10px] text-foreground hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              {allIssuesSelected ? "取消全选" : "全选"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onAiRewriteReviewIssues(selectedIssueIndices)}
+                              disabled={aiRewriteIssueBusy || selectedIssueIndices.length === 0}
+                              className="rounded border border-primary/50 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-foreground hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
+                              title="按勾选的审稿问题批量生成片段级修改，确认后写入正文"
+                            >
+                              {aiRewriteIssueBusy ? "AI修改中..." : `批量 AI修改（${selectedIssueIndices.length}）`}
+                            </button>
+                          </div>
+                        )}
                         {reviewIssues.map((issue, index) => (
                           <div key={`${issue.type}-${index}`} className="rounded border border-border/50 p-2">
                             <div className="flex flex-wrap items-center gap-1.5">
+                              {novelMode && onAiRewriteReviewIssues && (
+                                <input
+                                  type="checkbox"
+                                  checked={!uncheckedIssueIndices.has(index)}
+                                  onChange={() => toggleIssueSelected(index)}
+                                  disabled={aiRewriteIssueBusy}
+                                  aria-label={`选择问题 ${index + 1}`}
+                                  className="h-3 w-3 cursor-pointer disabled:cursor-not-allowed"
+                                />
+                              )}
                               <span className={issue.severity === "error" ? "text-red-600" : issue.severity === "warning" ? "text-amber-600" : "text-sky-600"}>
                                 {issue.severity === "error" ? "阻断" : issue.severity === "warning" ? "警告" : "提示"}
                               </span>
@@ -185,6 +244,19 @@ export function ChatMessage({ message, isLastAssistant, onRegenerate, novelMode,
                             {issue.evidence && <p className="mt-1 whitespace-pre-wrap text-muted-foreground">正文证据：{issue.evidence}</p>}
                             {issue.relatedMemory && <p className="mt-1 whitespace-pre-wrap text-muted-foreground">相关记忆：{issue.relatedMemory}</p>}
                             {issue.suggestion && <p className="mt-1 whitespace-pre-wrap text-emerald-700 dark:text-emerald-300">修改建议：{issue.suggestion}</p>}
+                            {novelMode && onAiRewriteReviewIssue && (
+                              <div className="mt-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => onAiRewriteReviewIssue(index)}
+                                  disabled={aiRewriteIssueBusy}
+                                  className="rounded border border-border bg-background px-2 py-0.5 text-[10px] text-foreground hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
+                                  title="按这条审稿问题生成片段级修改，确认后写入正文"
+                                >
+                                  {aiRewriteIssueBusy ? "AI修改中..." : "AI修改"}
+                                </button>
+                              </div>
+                            )}
                           </div>
                         ))}
                       </div>

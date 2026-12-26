@@ -1,4 +1,6 @@
-import type { ChatMessage } from "@/lib/llm-providers"
+import type { ChatMessage, RequestOverrides } from "@/lib/llm-providers"
+import type { StreamCallbacks } from "@/lib/llm-client"
+import type { LlmConfig } from "@/stores/wiki-store"
 import { buildHumanWritingDirective } from "@/lib/writing/human-writing"
 import { parseFrontmatter } from "@/lib/frontmatter"
 import {
@@ -27,6 +29,206 @@ export interface ReviewRewriteIssue {
   chapterContent: string
   directAnchors?: DashboardIssueAnchor[]
   customWritingSkill?: string
+}
+
+/** 2026-12-26：从 review-view 抽出的生成核心，供审稿中心与聊天审稿详情共用。 */
+export interface ReviewRewriteIssueQuery {
+  message: string
+  suggestion?: string
+  evidence?: string
+  secondaryEvidence?: string
+}
+
+type ReviewRewriteStreamChat = (
+  config: LlmConfig,
+  messages: ChatMessage[],
+  callbacks: StreamCallbacks,
+  signal?: AbortSignal,
+  overrides?: RequestOverrides,
+) => Promise<unknown>
+
+export interface GenerateReviewRewriteEditsInput {
+  issue: ReviewRewriteIssueQuery
+  chapterContent: string
+  /** 单条重新生成时的目标原文片段；提供时只针对该片段生成一条修改。 */
+  targetOriginalText?: string
+  llmConfig: LlmConfig
+  customWritingSkill?: string
+  streamChatFn: ReviewRewriteStreamChat
+  signal?: AbortSignal
+}
+
+export async function generateReviewRewriteEdits(
+  input: GenerateReviewRewriteEditsInput,
+): Promise<{ edits: ReviewRewriteEdit[]; modelName: string }> {
+  const { issue, chapterContent, targetOriginalText, llmConfig, customWritingSkill, streamChatFn, signal } = input
+  const directAnchors = targetOriginalText
+    ? findReviewRewriteAnchors(chapterContent, [targetOriginalText])
+    : findReviewRewriteAnchors(chapterContent, [issue.evidence, issue.secondaryEvidence])
+
+  let rawResponse = ""
+  await streamChatFn(
+    llmConfig,
+    buildReviewRewritePlanMessages({
+      message: issue.message,
+      suggestion: issue.suggestion,
+      evidence: targetOriginalText || issue.evidence,
+      secondaryEvidence: targetOriginalText ? undefined : issue.secondaryEvidence,
+      chapterContent,
+      directAnchors,
+      customWritingSkill,
+    }),
+    {
+      onToken: (token) => {
+        rawResponse += token
+      },
+      onDone: () => {},
+      onError: (error) => {
+        throw error
+      },
+    },
+    signal,
+    // 关闭 reasoning，把全部 token 预算留给 JSON 输出，避免被推理消耗后空数组返回
+    { reasoning: { mode: "off" }, max_tokens: 8192 },
+  )
+  const parsed = parseReviewRewritePlan(rawResponse)
+  const edits = parsed.length > 0
+    ? parsed
+    : (!targetOriginalText
+        ? []
+        : (rawResponse.trim()
+            ? [{
+                id: "edit-1",
+                originalText: targetOriginalText,
+                replacementText: rawResponse.trim().replace(/^```(?:json|markdown|md)?/i, "").replace(/```$/i, "").trim(),
+                note: undefined,
+              }]
+            : []))
+  return {
+    edits: edits.filter((edit) => edit.originalText && edit.replacementText),
+    modelName: llmConfig.model || "未知模型",
+  }
+}
+
+export interface BatchReviewRewriteIssueItem {
+  /** 审稿问题在 `chapterQuality.reviewIssues` 中的序号（0 起始），用于预览标注来源。 */
+  issueIndex: number
+  issue: ReviewRewriteIssueQuery
+}
+
+export interface BatchReviewRewriteProgress {
+  done: number
+  total: number
+  issueIndex: number
+  status: "done" | "failed"
+}
+
+export interface BatchReviewRewriteIssueFailure {
+  issueIndex: number
+  message: string
+  reason: string
+}
+
+export type BatchReviewRewriteEdit = ReviewRewriteEdit & { issueIndex: number }
+
+export interface GenerateReviewRewriteEditsBatchInput {
+  items: BatchReviewRewriteIssueItem[]
+  chapterContent: string
+  llmConfig: LlmConfig
+  customWritingSkill?: string
+  streamChatFn: ReviewRewriteStreamChat
+  signal?: AbortSignal
+  /** 同时进行的生成请求数，默认 2（审稿模型响应慢，避免一次压满）。 */
+  concurrency?: number
+  onProgress?: (progress: BatchReviewRewriteProgress) => void
+}
+
+export interface GenerateReviewRewriteEditsBatchResult {
+  edits: BatchReviewRewriteEdit[]
+  failedIssues: BatchReviewRewriteIssueFailure[]
+  modelName: string
+}
+
+/**
+ * 2026-12-26：审稿详情批量 AI修改——对选中的每条问题各调一次 `generateReviewRewriteEdits`，
+ * 汇总 edits 到同一个预览对话框。单条失败或空返回只记入 failedIssues，不影响其他问题。
+ */
+export async function generateReviewRewriteEditsBatch(
+  input: GenerateReviewRewriteEditsBatchInput,
+): Promise<GenerateReviewRewriteEditsBatchResult> {
+  const { items, chapterContent, llmConfig, customWritingSkill, streamChatFn, signal, onProgress } = input
+  const total = items.length
+  const concurrency = Math.max(1, Math.min(input.concurrency ?? 2, total || 1))
+  const results: Array<{ edits: BatchReviewRewriteEdit[]; failure: BatchReviewRewriteIssueFailure | null }> = items.map((item) => ({
+    edits: [],
+    failure: { issueIndex: item.issueIndex, message: item.issue.message, reason: "未执行" },
+  }))
+  let done = 0
+  let modelName = ""
+  let nextIndex = 0
+
+  const runItem = async (slot: number): Promise<void> => {
+    const item = items[slot]
+    try {
+      const result = await generateReviewRewriteEdits({
+        issue: item.issue,
+        chapterContent,
+        llmConfig,
+        customWritingSkill,
+        streamChatFn,
+        signal,
+      })
+      modelName = result.modelName || modelName
+      if (result.edits.length === 0) {
+        results[slot] = {
+          edits: [],
+          failure: {
+            issueIndex: item.issueIndex,
+            message: item.issue.message,
+            reason: `AI 没有返回可用的修改项（模型：${result.modelName}）`,
+          },
+        }
+        onProgress?.({ done: ++done, total, issueIndex: item.issueIndex, status: "failed" })
+        return
+      }
+      results[slot] = {
+        edits: result.edits.map((edit, index) => ({
+          ...edit,
+          id: `issue${item.issueIndex}:edit-${index + 1}`,
+          issueIndex: item.issueIndex,
+        })),
+        failure: null,
+      }
+      onProgress?.({ done: ++done, total, issueIndex: item.issueIndex, status: "done" })
+    } catch (error) {
+      results[slot] = {
+        edits: [],
+        failure: {
+          issueIndex: item.issueIndex,
+          message: item.issue.message,
+          reason: error instanceof Error ? error.message : String(error),
+        },
+      }
+      onProgress?.({ done: ++done, total, issueIndex: item.issueIndex, status: "failed" })
+    }
+  }
+
+  const workers = Array.from({ length: concurrency }, async () => {
+    while (nextIndex < total) {
+      const slot = nextIndex
+      nextIndex += 1
+      await runItem(slot)
+    }
+  })
+  await Promise.all(workers)
+
+  return {
+    edits: results.flatMap((result) => result.edits),
+    failedIssues: results
+      .map((result) => result.failure)
+      .filter((failure): failure is BatchReviewRewriteIssueFailure => Boolean(failure)),
+    modelName: modelName || llmConfig.model || "未知模型",
+  }
 }
 
 export interface AppliedReviewRewriteEdit {

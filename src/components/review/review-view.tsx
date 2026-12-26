@@ -21,14 +21,6 @@ import {
   Loader2,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import { useReviewStore, type ReviewItem } from "@/stores/review-store"
 import { useWikiStore } from "@/stores/wiki-store"
 import { writeFile, readFile, listDirectory, deleteFile } from "@/commands/fs"
@@ -60,11 +52,11 @@ import {
 } from "@/lib/novel-review-action-items"
 import {
   applyReviewRewriteEditsToMarkdown,
-  buildReviewRewritePlanMessages,
   findReviewRewriteAnchors,
-  parseReviewRewritePlan,
+  generateReviewRewriteEdits,
   type ReviewRewriteEdit,
 } from "@/lib/review-rewrite-plan"
+import { ReviewRewritePreviewDialog, type ReviewRewriteEditState } from "./review-rewrite-dialog"
 
 /** 从路径中取末段作为章节名（用于切章节提示条显示） */
 function getFileName(path: string): string {
@@ -80,11 +72,6 @@ const typeConfig: Record<ReviewItem["type"], { icon: typeof AlertTriangle; label
   "missing-page": { icon: FileQuestion, labelKey: "review.typeLabels.missingPage", novelLabelKey: "novel.review.typeLabels.missingPage", color: "text-purple-500" },
   confirm: { icon: MessageSquare, labelKey: "review.typeLabels.confirm", novelLabelKey: "novel.review.typeLabels.confirm", color: "text-foreground" },
   suggestion: { icon: Lightbulb, labelKey: "review.typeLabels.suggestion", novelLabelKey: "novel.review.typeLabels.suggestion", color: "text-emerald-500" },
-}
-
-interface ReviewRewriteEditState extends ReviewRewriteEdit {
-  status: "pending" | "ignored"
-  editing: boolean
 }
 
 interface ReviewRewriteDialogState {
@@ -380,48 +367,27 @@ export function ReviewView({
     chapterContent: string,
     targetOriginalText?: string,
   ): Promise<{ edits: ReviewRewriteEdit[]; modelName: string }> => {
+    // 2026-12-26：生成核心抽到 lib（generateReviewRewriteEdits），与聊天审稿详情共用。
     const globalLlmConfig = useWikiStore.getState().llmConfig
     const novelConfig = useWikiStore.getState().novelConfig
     const resolvedConfig = resolveNovelModel(globalLlmConfig, novelConfig, "review")
-    const modelName = resolvedConfig.model || globalLlmConfig.model || "未知模型"
-    const directAnchors = targetOriginalText
-      ? findReviewRewriteAnchors(chapterContent, [targetOriginalText])
-      : findReviewRewriteAnchors(chapterContent, [item.evidence, item.secondaryEvidence])
-
-    let rawResponse = ""
-    await streamChat(
-      resolvedConfig,
-      buildReviewRewritePlanMessages({
+    const customWritingSkill = (await import("@/lib/novel/de-ai-adapter").then((module) => module.loadCustomDeAiSkill(useWikiStore.getState().project?.path))) || undefined
+    const result = await generateReviewRewriteEdits({
+      issue: {
         message: item.message,
         suggestion: item.suggestion,
-        evidence: targetOriginalText || item.evidence,
-        secondaryEvidence: targetOriginalText ? undefined : item.secondaryEvidence,
-        chapterContent,
-        directAnchors,
-        customWritingSkill: (await import("@/lib/novel/de-ai-adapter").then((module) => module.loadCustomDeAiSkill(useWikiStore.getState().project?.path))) || undefined,
-      }),
-      {
-        onToken: (token) => {
-          rawResponse += token
-        },
-        onDone: () => {},
-        onError: (error) => {
-          throw error
-        },
+        evidence: item.evidence,
+        secondaryEvidence: item.secondaryEvidence,
       },
-      undefined,
-      // 关闭 reasoning，把全部 token 预算留给 JSON 输出，避免被推理消耗后空数组返回
-      { reasoning: { mode: "off" }, max_tokens: 8192 },
-    )
-    console.info("[AI修改] 模型原始返回长度", rawResponse.length, "模型", modelName, "前300字符：\n", rawResponse.slice(0, 300))
-    const parsed = parseReviewRewritePlan(rawResponse)
-    const edits = parsed.length > 0 ? parsed : (!targetOriginalText ? [] : (rawResponse.trim() ? [{
-      id: "edit-1",
-      originalText: targetOriginalText || "",
-      replacementText: rawResponse.trim().replace(/^```(?:json|markdown|md)?/i, "").replace(/```$/i, "").trim(),
-      note: undefined
-    }] : []))
-    return { edits: edits.filter((e) => e.originalText && e.replacementText), modelName }
+      chapterContent,
+      targetOriginalText,
+      llmConfig: resolvedConfig,
+      customWritingSkill,
+      streamChatFn: streamChat,
+    })
+    const modelName = resolvedConfig.model || globalLlmConfig.model || "未知模型"
+    console.info("[AI修改] 模型", modelName, "修改项", result.edits.length)
+    return { edits: result.edits, modelName }
   }, [])
 
   const runNovelReviewAiRewrite = useCallback(async (item: NovelReviewActionItem) => {
@@ -1402,132 +1368,6 @@ export function ReviewView({
   )
 }
 
-function ReviewRewritePreviewDialog({
-  open,
-  edits,
-  error,
-  busy,
-  busyId,
-  onReplacementChange,
-  onIgnoredChange,
-  onRegenerateOne,
-  onRegenerateAll,
-  onIgnoreAll,
-  onEditAll,
-  onApply,
-  onClose,
-}: {
-  open: boolean
-  edits: ReviewRewriteEditState[]
-  error: string | null
-  busy: boolean
-  busyId: string | null
-  onReplacementChange: (editId: string, replacementText: string) => void
-  onIgnoredChange: (editId: string, ignored: boolean) => void
-  onRegenerateOne: (editId: string) => void
-  onRegenerateAll: () => void
-  onIgnoreAll: () => void
-  onEditAll: () => void
-  onApply: () => void
-  onClose: () => void
-}) {
-  const activeCount = edits.filter((edit) => edit.status !== "ignored").length
-  const hasPendingContent = edits.some((edit) => edit.status !== "ignored" && edit.replacementText.trim())
-
-  return (
-    <Dialog open={open} onOpenChange={(next) => { if (!next && !busy) onClose() }}>
-      <DialogContent className="sm:max-w-5xl">
-        <DialogHeader>
-          <DialogTitle>AI修改预览</DialogTitle>
-          <DialogDescription>
-            左侧是需要修改的原文，右侧是 AI 生成的新内容。确认后才会写入原章节。
-          </DialogDescription>
-        </DialogHeader>
-
-        {error ? (
-          <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            {error}
-          </div>
-        ) : null}
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={onRegenerateAll} disabled={busy}>
-            全部重新生成
-          </Button>
-          <Button variant="outline" size="sm" onClick={onIgnoreAll} disabled={busy || edits.length === 0}>
-            全部忽略
-          </Button>
-          <Button variant="outline" size="sm" onClick={onEditAll} disabled={busy || edits.length === 0}>
-            全部编辑
-          </Button>
-          {busy && (
-            <span className="text-xs text-muted-foreground">正在生成修改内容，请稍候...</span>
-          )}
-        </div>
-
-        <div className="max-h-[60vh] space-y-3 overflow-y-auto pr-1">
-          {edits.length === 0 ? (
-            <div className="rounded-md border bg-muted/20 p-4 text-sm text-muted-foreground">
-              正在等待 AI 返回修改项。
-            </div>
-          ) : edits.map((edit, index) => {
-            const ignored = edit.status === "ignored"
-            const rowBusy = busyId === edit.id
-            return (
-              <div
-                key={edit.id}
-                className={`rounded-md border p-3 ${ignored ? "bg-muted/40 opacity-60" : "bg-background"}`}
-              >
-                <div className="mb-2 flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-medium text-muted-foreground">修改 {index + 1}</span>
-                  {edit.note ? <span className="text-xs text-muted-foreground">{edit.note}</span> : null}
-                  <div className="ml-auto flex items-center gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => onRegenerateOne(edit.id)}
-                      disabled={busy}
-                      className="h-7 text-xs"
-                    >
-                      {rowBusy ? "生成中..." : "重新生成"}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => onIgnoredChange(edit.id, !ignored)}
-                      disabled={busy}
-                      className="h-7 text-xs"
-                    >
-                      {ignored ? "恢复修改" : "忽略不改"}
-                    </Button>
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                  <div className="min-h-0 rounded-md border bg-red-50/70 p-3 text-sm leading-6 whitespace-pre-wrap text-red-900 dark:bg-red-950/25 dark:text-red-200">
-                    {edit.originalText}
-                  </div>
-                  <textarea
-                    value={edit.replacementText}
-                    onChange={(event) => onReplacementChange(edit.id, event.target.value)}
-                    disabled={busy || ignored}
-                    className="min-h-32 rounded-md border bg-emerald-50/70 p-3 text-sm leading-6 text-emerald-950 outline-none focus:border-ring disabled:opacity-70 dark:bg-emerald-950/25 dark:text-emerald-100"
-                  />
-                </div>
-              </div>
-            )
-          })}
-        </div>
-
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={busy}>取消</Button>
-          <Button onClick={onApply} disabled={busy || !hasPendingContent || activeCount === 0}>
-            确认修改
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
-}
 
 function ReviewCard({
   item,

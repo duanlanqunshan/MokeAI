@@ -19,7 +19,10 @@ import { executeIngestWrites } from "@/lib/ingest"
 import { routeTask, buildTaskDirective } from "@/lib/novel/task-router"
 import { listDirectory, readFile, writeFile, createDirectory, deleteFile } from "@/commands/fs"
 import { searchWiki, tokenizeQuery } from "@/lib/search"
-import { detectLastGeneratedChapterNumber, findChapterFileByNumber, getNextChapterNumber, readChapterOutlineTitle, readSelectedChapterNumberForFile, resolveTargetChapterNumberForChat } from "@/lib/novel/chapter-utils"
+import { detectLastGeneratedChapterNumber, extractChapterNumber, findChapterFileByNumber, getNextChapterNumber, readChapterOutlineTitle, readSelectedChapterNumberForFile, resolveTargetChapterNumberForChat } from "@/lib/novel/chapter-utils"
+import { hasUsableLlm } from "@/lib/has-usable-llm"
+import { generateReviewRewriteEdits, generateReviewRewriteEditsBatch, applyReviewRewriteEditsToMarkdown, type ReviewRewriteEdit } from "@/lib/review-rewrite-plan"
+import { ReviewRewritePreviewDialog, type ReviewRewriteEditState, type ReviewRewriteFailedIssue } from "@/components/review/review-rewrite-dialog"
 import { buildQmQuaiSystemPrompt, injectDeAiDirective, loadCustomDeAiSkill } from "@/lib/novel/de-ai-adapter"
 import { isProseWritingRequest } from "@/lib/writing/human-writing"
 import { cleanGeneratedChapterContentForSave } from "@/lib/novel/chapter-content-cleanup"
@@ -2070,6 +2073,332 @@ export function ChatPanel() {
     handleSend(lastUserMsg.content)
   }, [isStreaming, removeLastAssistantMessage, handleSend])
 
+  // ============ 2026-12-26：聊天审稿详情「AI修改」：按审稿问题做片段级修改（单条/多选批量） ============
+  // 与审稿中心共用同一引擎（lib/review-rewrite-plan + 共享 ReviewRewritePreviewDialog）。
+  // 定位策略：正文已保存到章节库 → 修改写入章节文件并同步预览；未保存 → 修改写回消息本身。
+  interface ChatRewriteDialogState {
+    messageId: string
+    /** 本次修改勾选的审稿问题序号（单条入口 = 只含一条） */
+    issueIndices: number[]
+    /** 已定位到章节库文件时写回文件；null 表示正文未保存，写回消息本身。 */
+    targetPath: string | null
+    chapterContent: string
+    edits: ReviewRewriteEditState[]
+    /** 批量生成时未返回修改项的问题（可在预览里单独重试） */
+    failedIssues: ReviewRewriteFailedIssue[]
+    progress: { done: number; total: number } | null
+  }
+  const [chatRewriteDialog, setChatRewriteDialog] = useState<ChatRewriteDialogState | null>(null)
+  const [chatRewriteBusyId, setChatRewriteBusyId] = useState<string | null>(null)
+  const [chatRewriteError, setChatRewriteError] = useState<string | null>(null)
+
+  const getChatRewriteIssue = useCallback((messageId: string, issueIndex: number) => {
+    const message = useChatStore.getState().messages.find((m) => m.id === messageId)
+    const issue = message?.chapterQuality?.reviewIssues?.[issueIndex]
+    if (!issue) return null
+    return {
+      issue,
+      message,
+      issueInput: {
+        message: issue.message,
+        suggestion: issue.suggestion,
+        evidence: issue.evidence,
+      } as { message: string; suggestion?: string; evidence?: string },
+    }
+  }, [])
+
+  const runChatRewriteGenerate = useCallback(async (
+    chapterContent: string,
+    issueInput: { message: string; suggestion?: string; evidence?: string; secondaryEvidence?: string },
+    targetOriginalText?: string,
+  ): Promise<{ edits: ReviewRewriteEdit[]; modelName: string }> => {
+    const globalLlmConfig = useWikiStore.getState().llmConfig
+    const novelConfig = useWikiStore.getState().novelConfig
+    const resolvedConfig = resolveNovelModel(globalLlmConfig, novelConfig, "review")
+    const customWritingSkill = (await loadCustomDeAiSkill(useWikiStore.getState().project?.path)) || undefined
+    return generateReviewRewriteEdits({
+      issue: issueInput,
+      chapterContent,
+      targetOriginalText,
+      llmConfig: resolvedConfig,
+      customWritingSkill,
+      streamChatFn: streamChat,
+    })
+  }, [])
+
+  /** 批量/单条共用入口：勾选的问题逐条生成，汇总进同一个「AI修改预览」对话框（并发 2，单条失败不影响其他）。 */
+  const startChatReviewRewrite = useCallback(async (assistantMessage: DisplayMessage, requestedIssueIndices: number[]) => {
+    if (!project) {
+      window.alert("AI修改暂时无法继续：当前没有打开项目。")
+      return
+    }
+    const reviewIssues = assistantMessage.chapterQuality?.reviewIssues ?? []
+    const issueIndices = Array.from(new Set(requestedIssueIndices))
+      .filter((index) => index >= 0 && index < reviewIssues.length)
+      .sort((a, b) => a - b)
+    if (issueIndices.length === 0) return
+    const resolvedConfig = resolveNovelModel(useWikiStore.getState().llmConfig, useWikiStore.getState().novelConfig, "review")
+    if (!hasUsableLlm(resolvedConfig)) {
+      window.alert("AI修改暂时无法继续：请先在设置里配置可用的 AI 模型，或检查审稿任务的模型设置。")
+      return
+    }
+    const chapterNumber = extractChapterNumber(assistantMessage.content)
+    const pp = normalizePath(project.path)
+    const targetPath = chapterNumber ? await findChapterFileByNumber(pp, chapterNumber).catch(() => null) : null
+    const chapterContent = targetPath
+      ? await readFile(targetPath).catch(() => "")
+      : assistantMessage.content
+    if (!chapterContent.trim()) {
+      window.alert("AI修改暂时无法继续：没有可用的章节内容。")
+      return
+    }
+    const openBusyId = `chat-rewrite:${assistantMessage.id}`
+    setChatRewriteError(null)
+    setChatRewriteDialog({
+      messageId: assistantMessage.id,
+      issueIndices,
+      targetPath,
+      chapterContent,
+      edits: [],
+      failedIssues: [],
+      progress: { done: 0, total: issueIndices.length },
+    })
+    setChatRewriteBusyId(openBusyId)
+    try {
+      const customWritingSkill = (await loadCustomDeAiSkill(useWikiStore.getState().project?.path)) || undefined
+      const result = await generateReviewRewriteEditsBatch({
+        items: issueIndices.map((issueIndex) => ({
+          issueIndex,
+          issue: {
+            message: reviewIssues[issueIndex].message,
+            suggestion: reviewIssues[issueIndex].suggestion,
+            evidence: reviewIssues[issueIndex].evidence,
+          },
+        })),
+        chapterContent,
+        llmConfig: resolvedConfig,
+        customWritingSkill,
+        streamChatFn: streamChat,
+        concurrency: 2,
+        onProgress: (progress) => {
+          setChatRewriteDialog((current) => current && current.messageId === assistantMessage.id
+            ? { ...current, progress: { done: progress.done, total: progress.total } }
+            : current)
+        },
+      })
+      setChatRewriteDialog((current) => {
+        if (!current || current.messageId !== assistantMessage.id) return current
+        return {
+          ...current,
+          edits: result.edits.map((edit) => ({
+            id: `${assistantMessage.id}:${edit.id}`,
+            originalText: edit.originalText,
+            replacementText: edit.replacementText,
+            note: edit.note,
+            status: "pending",
+            editing: false,
+            issueIndex: edit.issueIndex,
+            issueMessage: reviewIssues[edit.issueIndex]?.message ?? "",
+          })),
+          failedIssues: result.failedIssues,
+          progress: { done: issueIndices.length, total: issueIndices.length },
+        }
+      })
+      if (result.edits.length === 0) {
+        setChatRewriteError(`AI 没有返回可用的修改项（使用模型：${result.modelName}），请重新生成或检查模型设置。`)
+      }
+    } catch (error) {
+      console.error("[ChatReviewRewrite] AI 修改失败:", error)
+      setChatRewriteError(error instanceof Error ? error.message : "生成失败，请稍后重试。")
+    } finally {
+      setChatRewriteBusyId(null)
+    }
+  }, [project])
+
+  const handleAiRewriteReviewIssue = useCallback(async (assistantMessage: DisplayMessage, issueIndex: number) => {
+    await startChatReviewRewrite(assistantMessage, [issueIndex])
+  }, [startChatReviewRewrite])
+
+  const handleAiRewriteReviewIssues = useCallback(async (assistantMessage: DisplayMessage, issueIndices: number[]) => {
+    await startChatReviewRewrite(assistantMessage, issueIndices)
+  }, [startChatReviewRewrite])
+
+  const handleChatRewriteRegenerateOne = useCallback(async (editId: string) => {
+    const dialogState = chatRewriteDialog
+    if (!dialogState) return
+    const edit = dialogState.edits.find((item) => item.id === editId)
+    if (!edit) return
+    const issueIndex = edit.issueIndex ?? dialogState.issueIndices[0]
+    const found = getChatRewriteIssue(dialogState.messageId, issueIndex)
+    if (!found) return
+    setChatRewriteBusyId(editId)
+    setChatRewriteError(null)
+    try {
+      const latestMarkdown = dialogState.targetPath
+        ? await readFile(dialogState.targetPath).catch(() => dialogState.chapterContent)
+        : (useChatStore.getState().messages.find((m) => m.id === dialogState.messageId)?.content ?? dialogState.chapterContent)
+      const result = await runChatRewriteGenerate(latestMarkdown, found.issueInput, edit.originalText)
+      const nextEdit = result.edits[0]
+      if (!nextEdit) {
+        setChatRewriteError(`AI 没有返回可用的单条修改结果（模型：${result.modelName}）。`)
+        return
+      }
+      setChatRewriteDialog((current) => current
+        ? {
+            ...current,
+            edits: current.edits.map((row) => row.id === editId
+              ? { ...row, replacementText: nextEdit.replacementText, note: nextEdit.note, status: "pending" }
+              : row),
+          }
+        : current)
+    } catch (error) {
+      setChatRewriteError(error instanceof Error ? error.message : "重新生成失败，请稍后重试。")
+    } finally {
+      setChatRewriteBusyId(null)
+    }
+  }, [chatRewriteDialog, getChatRewriteIssue, runChatRewriteGenerate])
+
+  const handleChatRewriteRegenerateAll = useCallback(async () => {
+    const dialogState = chatRewriteDialog
+    if (!dialogState) return
+    const found = getChatRewriteIssue(dialogState.messageId, dialogState.issueIndices[0])
+    if (!found?.message) return
+    await startChatReviewRewrite(found.message as DisplayMessage, dialogState.issueIndices)
+  }, [chatRewriteDialog, getChatRewriteIssue, startChatReviewRewrite])
+
+  /** 批量预览里对「未生成修改」的问题单独重试：只重跑这一问题，并把结果合并回当前预览。 */
+  const handleChatRewriteRetryIssue = useCallback(async (issueIndex: number) => {
+    const dialogState = chatRewriteDialog
+    if (!dialogState) return
+    const found = getChatRewriteIssue(dialogState.messageId, issueIndex)
+    if (!found) return
+    setChatRewriteBusyId(`chat-rewrite-retry:${dialogState.messageId}:${issueIndex}`)
+    setChatRewriteError(null)
+    try {
+      const latestMarkdown = dialogState.targetPath
+        ? await readFile(dialogState.targetPath).catch(() => dialogState.chapterContent)
+        : (useChatStore.getState().messages.find((m) => m.id === dialogState.messageId)?.content ?? dialogState.chapterContent)
+      const result = await generateReviewRewriteEditsBatch({
+        items: [{
+          issueIndex,
+          issue: {
+            message: found.issue.message,
+            suggestion: found.issue.suggestion,
+            evidence: found.issue.evidence,
+          },
+        }],
+        chapterContent: latestMarkdown,
+        llmConfig: resolveNovelModel(useWikiStore.getState().llmConfig, useWikiStore.getState().novelConfig, "review"),
+        customWritingSkill: (await loadCustomDeAiSkill(useWikiStore.getState().project?.path)) || undefined,
+        streamChatFn: streamChat,
+        concurrency: 1,
+      })
+      setChatRewriteDialog((current) => {
+        if (!current || current.messageId !== dialogState.messageId) return current
+        const remainingFailures = current.failedIssues.filter((item) => item.issueIndex !== issueIndex)
+        const remainingEdits = current.edits.filter((edit) => edit.issueIndex !== issueIndex)
+        const retriedEdits: ReviewRewriteEditState[] = result.edits.map((edit) => ({
+          id: `${dialogState.messageId}:${edit.id}`,
+          originalText: edit.originalText,
+          replacementText: edit.replacementText,
+          note: edit.note,
+          status: "pending",
+          editing: false,
+          issueIndex: edit.issueIndex,
+          issueMessage: found.issue.message,
+        }))
+        return {
+          ...current,
+          edits: [...remainingEdits, ...retriedEdits],
+          failedIssues: result.failedIssues.length > 0 ? [...remainingFailures, ...result.failedIssues] : remainingFailures,
+        }
+      })
+    } catch (error) {
+      setChatRewriteError(error instanceof Error ? error.message : "重试失败，请稍后重试。")
+    } finally {
+      setChatRewriteBusyId(null)
+    }
+  }, [chatRewriteDialog, getChatRewriteIssue])
+
+  const handleChatRewriteReplacementChange = useCallback((editId: string, replacementText: string) => {
+    setChatRewriteDialog((current) => current
+      ? {
+          ...current,
+          edits: current.edits.map((edit) => edit.id === editId
+            ? { ...edit, replacementText, status: "pending" }
+            : edit),
+        }
+      : current)
+  }, [])
+
+  const handleChatRewriteIgnoredChange = useCallback((editId: string, ignored: boolean) => {
+    setChatRewriteDialog((current) => current
+      ? {
+          ...current,
+          edits: current.edits.map((edit) => edit.id === editId
+            ? { ...edit, status: ignored ? "ignored" : "pending" }
+            : edit),
+        }
+      : current)
+  }, [])
+
+  const handleChatRewriteIgnoreAll = useCallback(() => {
+    setChatRewriteDialog((current) => current
+      ? { ...current, edits: current.edits.map((edit) => ({ ...edit, status: "ignored" })) }
+      : current)
+  }, [])
+
+  const handleChatRewriteEditAll = useCallback(() => {
+    setChatRewriteDialog((current) => current
+      ? { ...current, edits: current.edits.map((edit) => ({ ...edit, status: "pending", editing: true })) }
+      : current)
+  }, [])
+
+  const handleApplyChatRewrite = useCallback(async () => {
+    const dialogState = chatRewriteDialog
+    if (!dialogState || chatRewriteBusyId) return
+    const activeEdits = dialogState.edits
+      .filter((edit) => edit.status !== "ignored" && edit.replacementText.trim())
+      .map((edit) => ({ id: edit.id, originalText: edit.originalText, replacementText: edit.replacementText, note: edit.note }))
+    if (activeEdits.length === 0) {
+      setChatRewriteError("没有可确认的修改项。")
+      return
+    }
+    const latestMarkdown = dialogState.targetPath
+      ? await readFile(dialogState.targetPath).catch(() => "")
+      : (useChatStore.getState().messages.find((m) => m.id === dialogState.messageId)?.content ?? "")
+    if (!latestMarkdown) {
+      setChatRewriteError("章节内容读取失败，已取消写入。")
+      return
+    }
+    const applyResult = applyReviewRewriteEditsToMarkdown(latestMarkdown, activeEdits)
+    if (!applyResult.ok) {
+      const failedList = applyResult.failed.map((e) => `「${e.originalText.slice(0, 30)}${e.originalText.length > 30 ? "..." : ""}」`).join("、")
+      setChatRewriteError(
+        `有 ${applyResult.failed.length} 条原文片段没有定位到，已取消写入。原因通常是 AI 给出的原文片段在章节中找不到、或在章节中出现多次无法安全替换。失败片段：${failedList}。可点"全部编辑"手动修改原文片段后再确认。`,
+      )
+      return
+    }
+    if (dialogState.targetPath) {
+      await writeFile(dialogState.targetPath, applyResult.markdown)
+      useWikiStore.getState().bumpDataVersion()
+      // 显式同步预览（与保存链路 Bug2-A 同款）：selectedFile 即该章时内容框立即刷新
+      if (useWikiStore.getState().selectedFile === dialogState.targetPath) {
+        useWikiStore.getState().setFileContent(applyResult.markdown)
+      }
+      setChapterSaveStatus(`已按审稿问题修改：${getFileName(dialogState.targetPath)}`)
+    } else {
+      useChatStore.getState().setMessages(
+        useChatStore.getState().messages.map((item) => item.id === dialogState.messageId
+          ? { ...item, content: applyResult.markdown }
+          : item),
+      )
+      setChapterSaveStatus("已按审稿问题修改正文（尚未保存到章节库），请点「保存到章节库」")
+    }
+    setChatRewriteError(null)
+    setChatRewriteDialog(null)
+  }, [chatRewriteDialog, chatRewriteBusyId])
+
   const handleContinueNextChapter = useCallback(() => {
     if (isStreaming) return
     // 按设置中的单章目标字数生成提示词（issue #8）
@@ -2345,6 +2674,17 @@ export function ChatPanel() {
                       projectPath={project?.path ?? null}
                       onSaveAsChapter={handleSaveAsChapter}
                       onRetryReview={isLastAssistant && msg.chapterQuality ? () => handleRetryChapterReview(msg) : undefined}
+                      onAiRewriteReviewIssue={
+                        novelMode && msg.role === "assistant" && (msg.chapterQuality?.reviewIssues?.length ?? 0) > 0
+                          ? (issueIndex) => void handleAiRewriteReviewIssue(msg, issueIndex)
+                          : undefined
+                      }
+                      onAiRewriteReviewIssues={
+                        novelMode && msg.role === "assistant" && (msg.chapterQuality?.reviewIssues?.length ?? 0) > 0
+                          ? (issueIndices) => void handleAiRewriteReviewIssues(msg, issueIndices)
+                          : undefined
+                      }
+                      aiRewriteIssueBusy={Boolean(chatRewriteBusyId)}
                       isReviewing={reviewingMessageId === msg.id}
                       onContinueNextChapter={isLastAssistant ? handleContinueNextChapter : undefined}
                       onContinueUnfinished={isLastAssistant ? () => handleContinueUnfinished(msg) : undefined}
@@ -2516,6 +2856,29 @@ export function ChatPanel() {
           items={pendingChapterEditConfirm.items}
           onConfirm={() => closeChapterEditConfirm(true)}
           onCancel={() => closeChapterEditConfirm(false)}
+        />
+        <ReviewRewritePreviewDialog
+          open={Boolean(chatRewriteDialog)}
+          edits={chatRewriteDialog?.edits ?? []}
+          error={chatRewriteError}
+          busy={Boolean(chatRewriteBusyId)}
+          busyId={chatRewriteBusyId}
+          progress={chatRewriteDialog?.progress ?? null}
+          failedIssues={chatRewriteDialog?.failedIssues ?? []}
+          onRetryIssue={(issueIndex) => void handleChatRewriteRetryIssue(issueIndex)}
+          onReplacementChange={handleChatRewriteReplacementChange}
+          onIgnoredChange={handleChatRewriteIgnoredChange}
+          onRegenerateOne={(editId) => void handleChatRewriteRegenerateOne(editId)}
+          onRegenerateAll={() => void handleChatRewriteRegenerateAll()}
+          onIgnoreAll={handleChatRewriteIgnoreAll}
+          onEditAll={handleChatRewriteEditAll}
+          onApply={() => void handleApplyChatRewrite()}
+          onClose={() => {
+            // 批量/单条生成进行中禁止关闭（与审稿中心行为一致）；单条重新生成时允许关闭
+            if (chatRewriteBusyId?.startsWith("chat-rewrite")) return
+            setChatRewriteError(null)
+            setChatRewriteDialog(null)
+          }}
         />
         <Dialog open={showChapterComposer} onOpenChange={setShowChapterComposer}>
           <DialogContent className="max-w-2xl">

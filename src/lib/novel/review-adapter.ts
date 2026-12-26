@@ -12,6 +12,7 @@ import { getFileName } from "@/lib/path-utils"
 import { computeContextBudget } from "@/lib/context-budget"
 import { readFile } from "@/commands/fs"
 import { diffLinesToRows } from "@/lib/text-diff"
+import { consolidateReviewIssues } from "./review-issue-consolidation"
 
 export interface NovelReviewResult {
   severity: "error" | "warning" | "info"
@@ -737,7 +738,7 @@ ${i18n.t("novel.reviewPrompt.emptyArrayFallback")}`
       console.warn("[Novel Review] Parsed result is not an array:", parsed)
       return { status: "failed", reason: `${compactFallbackReason ? `${compactFallbackReason}；` : ""}审稿模型返回的 JSON 格式不正确。` }
     }
-    const issues = parsed.map((item: Record<string, unknown>) => ({
+    const parsedIssues = parsed.map((item: Record<string, unknown>) => ({
       severity: validateSeverity(item.severity),
       type: String(item.type || "unknown"),
       message: String(item.message || ""),
@@ -745,6 +746,8 @@ ${i18n.t("novel.reviewPrompt.emptyArrayFallback")}`
       relatedMemory: String(item.relatedMemory || ""),
       suggestion: String(item.suggestion || ""),
     }))
+    // 2026-12-26：同一处（证据片段重叠/相同或问题描述相同）的多条问题归纳成一条，避免批量修改互相打架
+    const issues = consolidateReviewIssues(parsedIssues, chapterContent)
     return compactFallbackReason
       ? { status: "completed", issues, mode: "compact" }
       : { status: "completed", issues }

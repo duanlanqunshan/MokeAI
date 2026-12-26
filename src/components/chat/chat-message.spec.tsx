@@ -271,6 +271,72 @@ describe("chapter quality acknowledgement and retry", () => {
     expect(html).toContain("保存到章节库")
     expect(html).not.toContain("已知晓未审稿")
   })
+
+  it("小说模式下审稿详情的每条问题都提供 AI修改 入口，进行中禁用", () => {
+    const base = {
+      id: "quality-rewrite",
+      role: "assistant" as const,
+      conversationId: "test",
+      timestamp: 0,
+      content: "# 第2章\n\n正文内容",
+      chapterQuality: {
+        initialReview: "completed" as const,
+        finalReview: "completed" as const,
+        initialReviewMode: "full" as const,
+        finalReviewMode: "full" as const,
+        requiresManualReview: true,
+        reviewIssueSource: "independent" as const,
+        reviewIssues: [
+          { severity: "error" as const, type: "setting", message: "案号混淆", evidence: "旧句", relatedMemory: "", suggestion: "改为不指名" },
+          { severity: "info" as const, type: "character_consistency", message: "人物铺垫", evidence: "正文片段", relatedMemory: "小传", suggestion: "后续回收" },
+        ],
+      },
+    }
+
+    const html = renderToStaticMarkup(<ChatMessage
+      message={base}
+      novelMode
+      isLastAssistant
+      onSaveAsChapter={() => {}}
+      onAiRewriteReviewIssue={() => {}}
+      onAiRewriteReviewIssues={() => {}}
+    />)
+    // 2026-12-26：每条审稿问题一个 AI修改 单条入口（两条问题 = 两个按钮）+ 顶部一个批量入口
+    expect(html.match(/>AI修改</g)).toHaveLength(2)
+    expect(html.match(/批量 AI修改/g)).toHaveLength(1)
+    expect(html).toContain("已选 2/2")
+    expect(html).toContain("取消全选")
+
+    // 未提供批量回调时只有单条入口（旧行为）
+    const singleOnlyHtml = renderToStaticMarkup(<ChatMessage
+      message={base}
+      novelMode
+      isLastAssistant
+      onSaveAsChapter={() => {}}
+      onAiRewriteReviewIssue={() => {}}
+    />)
+    expect(singleOnlyHtml.match(/AI修改/g)).toHaveLength(2)
+    expect(singleOnlyHtml).not.toContain("批量 AI修改")
+
+    const busyHtml = renderToStaticMarkup(<ChatMessage
+      message={base}
+      novelMode
+      isLastAssistant
+      onSaveAsChapter={() => {}}
+      onAiRewriteReviewIssue={() => {}}
+      aiRewriteIssueBusy
+    />)
+    expect(busyHtml).toContain("AI修改中...")
+
+    // 未提供回调（如非小说模式）时不渲染 AI修改 入口
+    const noCallbackHtml = renderToStaticMarkup(<ChatMessage
+      message={base}
+      novelMode
+      isLastAssistant
+      onSaveAsChapter={() => {}}
+    />)
+    expect(noCallbackHtml).not.toContain("AI修改")
+  })
 })
 
 describe("chat edit mode write-back safety", () => {
