@@ -4,10 +4,11 @@ import { allChangelog, currentVersionChangelog } from "./changelog"
 describe("changelog", () => {
   it("shows the 2.2.13 release before earlier visible releases", () => {
     const entries = allChangelog()
-    expect(entries[0].version).toBe("2.2.21")
-    expect(entries[1].version).toBe("2.2.20")
-    expect(entries[2].version).toBe("2.2.19")
-    const versions = entries.slice(3).map((entry) => entry.version)
+    expect(entries[0].version).toBe("2.2.22")
+    expect(entries[1].version).toBe("2.2.21")
+    expect(entries[2].version).toBe("2.2.20")
+    expect(entries[3].version).toBe("2.2.19")
+    const versions = entries.slice(4).map((entry) => entry.version)
 
     expect(versions[0]).toBe("2.2.15")
     expect(versions[1]).toBe("2.2.13")
@@ -54,6 +55,25 @@ describe("changelog", () => {
     expect(zh).toContain("返修长度守卫")
     expect(zh).toContain("创作依据说明")
     expect(zh).toContain("空内容保存守卫")
+  })
+
+  it("returns the 2.2.22 changelog entry for chat review AI rewrite, agent mode, naming and de-AI fixes", () => {
+    const release = currentVersionChangelog("2.2.22")[0]
+    const zh = release.highlights.zh.join("\n")
+    const en = release.highlights.en.join("\n")
+
+    expect(release.version).toBe("2.2.22")
+    expect(release.highlights.zh).toHaveLength(5)
+    expect(release.highlights.en).toHaveLength(5)
+    expect(zh).toContain("聊天审稿详情")
+    expect(zh).toContain("批量修改")
+    expect(zh).toContain("归纳")
+    expect(zh).toContain("Agent 操作员模式")
+    expect(zh).toContain("章节命名链")
+    expect(zh).toContain("去AI味")
+    expect(en).toContain("AI Review details")
+    expect(en).toContain("External Agent operator mode")
+    expect(en).toContain("Chapter naming chain")
   })
 
   it("returns the 2.2.21 changelog entry for the Moke rename and edit stability fixes", () => {

@@ -405,7 +405,7 @@ describe("moke-mcp bridge", () => {
     child.kill()
 
     const init = lines.find((message) => message.id === 1)
-    expect(init?.result?.serverInfo).toEqual({ name: "moke-mcp", version: "2.2.21" })
+    expect(init?.result?.serverInfo).toEqual({ name: "moke-mcp", version: "2.2.22" })
     const list = lines.find((message) => message.id === 2)
     expect(list?.result?.tools?.map((tool) => tool.name)).toEqual(TOOL_DEFINITIONS.map((tool) => tool.name))
     // 初始化通知不应产生响应

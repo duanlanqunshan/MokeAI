@@ -25,7 +25,7 @@ import os from "node:os"
 import fs from "node:fs/promises"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
-export const MOKE_MCP_VERSION = "2.2.21"
+export const MOKE_MCP_VERSION = "2.2.22"
 export const DISCOVERY_FILE_NAME = "control.json"
 export const APP_DIR_NAME = "Moke"
 

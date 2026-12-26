@@ -11,11 +11,11 @@ describe("release notes for updater manifest", () => {
 
     expect(notes).not.toMatch(/^Moke [\d.]+ 发布版本$/)
     expect(notes).toContain("1. ")
-    // 当前版本（2.2.21）的核心修复关键词；版本演进时随 changelog 同步更新
-    expect(notes).toContain("更名 Moke")
-    expect(notes).toContain("预览强制重载")
-    expect(notes).toContain("目标章号")
-    expect(notes.split("\n")).toHaveLength(7)
+    // 当前版本（2.2.22）的核心修复关键词；版本演进时随 changelog 同步更新
+    expect(notes).toContain("聊天审稿详情")
+    expect(notes).toContain("批量修改")
+    expect(notes).toContain("章节命名链")
+    expect(notes.split("\n")).toHaveLength(5)
     expect(notes).not.toContain(".codex-temp")
   })
 

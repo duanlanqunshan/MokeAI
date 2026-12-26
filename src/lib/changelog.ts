@@ -7,6 +7,27 @@ export interface ChangelogEntry {
   }
 }
 
+const TWO_POINT_TWO_TWENTY_TWO_CHANGELOG: ChangelogEntry = {
+  version: "2.2.22",
+  date: "2026-12-27",
+  highlights: {
+    en: [
+      "AI Review details in chat now support AI rewrite: fix a single review issue, or tick several issues (all ticked by default, untick to skip) and batch them into one preview with source labels, per-item edit/ignore/retry and a single confirmed write-back (concurrency 2, visible progress, sticky batch toolbar that stays on screen).",
+      "Review issues that point at the same spot (overlapping or identical evidence, or identical wording) are consolidated into one before reaching the list, so batch rewrites never fight each other.",
+      "Added External Agent operator mode: local control service with token auth plus MCP bridge (11+1 tools), toggle/status/audit in Settings, and an end-to-end write-new-chapter loop.",
+      "Chapter naming chain fixes: outline names beat stored titles, markdown outline heading lines are recognized, only placeholder names fall back to AI naming, instruction words never become titles; old-file cleanup after migration retries and reports failures explicitly.",
+      "Whole-chapter de-AI polish now gets a thinking+output budget sized to the text with a 5-minute timeout, so thinking models no longer burn the quota; failures are shown in the status bar. Human Writing injection now also covers the novel-mode section 10 and continuation prompts.",
+    ],
+    zh: [
+      "聊天审稿详情支持 AI 修改：每条审稿问题可单独修改，也可勾选多条（默认全选，取消勾选即跳过不改）一次批量修改；预览里逐条标注来源问题、可编辑/忽略/单独重试，确认后一次写回（批量并发 2、进度可见、批量工具条滚动吸顶常显）。",
+      "审稿出问题时同一处（证据片段重叠/相同或描述相同）的多条问题自动归纳成一条，避免批量修改互相打架。",
+      "新增外部 Agent 操作员模式：本地控制服务（token 鉴权）+ MCP 桥（11+1 工具），设置里可开关、查看运行状态与操作审计，并打通写入新章节闭环。",
+      "章节命名链修复：章纲名优先于旧文件标题、识别章纲 markdown 标题行、占位名才走 AI 起名、过滤模型把指令词当标题；迁移后旧文件清理失败会重试并明确提示。",
+      "整章去AI味按正文长度给足思考+输出额度并设 5 分钟超时，思考型模型不再把额度烧空，失败原因显示在状态栏；Human Writing 注入补齐小说模式第 10 节与断点续写。",
+    ],
+  },
+}
+
 const TWO_POINT_TWO_TWENTY_ONE_CHANGELOG: ChangelogEntry = {
   version: "2.2.21",
   date: "2026-12-08",
@@ -442,6 +463,7 @@ export const CHANGELOG: ChangelogEntry[] = [
 ]
 
 export function currentVersionChangelog(version: string): ChangelogEntry[] {
+  if (version === TWO_POINT_TWO_TWENTY_TWO_CHANGELOG.version) return [TWO_POINT_TWO_TWENTY_TWO_CHANGELOG]
   if (version === TWO_POINT_TWO_TWENTY_ONE_CHANGELOG.version) return [TWO_POINT_TWO_TWENTY_ONE_CHANGELOG]
   if (version === TWO_POINT_TWO_TWENTY_CHANGELOG.version) return [TWO_POINT_TWO_TWENTY_CHANGELOG]
   if (version === TWO_POINT_TWO_NINETEEN_CHANGELOG.version) return [TWO_POINT_TWO_NINETEEN_CHANGELOG]
@@ -465,6 +487,7 @@ export function currentVersionChangelog(version: string): ChangelogEntry[] {
 
 export function allChangelog(): ChangelogEntry[] {
   return [
+    TWO_POINT_TWO_TWENTY_TWO_CHANGELOG,
     TWO_POINT_TWO_TWENTY_ONE_CHANGELOG,
     TWO_POINT_TWO_TWENTY_CHANGELOG,
     TWO_POINT_TWO_NINETEEN_CHANGELOG,
