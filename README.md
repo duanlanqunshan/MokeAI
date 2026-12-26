@@ -1,6 +1,3 @@
-<p align="center">
-  <img src="QM-LOGO.png" width="120" alt="墨客AI写作 Logo" />
-</p>
 
 <h1 align="center">墨客AI写作（Moke）</h1>
 
