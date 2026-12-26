@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { buildDeAiRewriteMessages } from "@/lib/novel/de-ai-adapter"
 import { buildPolishSelectionMessages } from "@/lib/chapter-selection"
-import { buildDeepChapterDraftPrompt, buildDeepChapterRevisionPrompt, buildDeepChapterFinalPolishPrompt, buildDeepChapterBriefPrompt, buildDeepChapterExpansionPrompt, buildDeepChapterLengthRewritePrompt } from "@/lib/novel/deep-chapter-prompts"
+import { buildDeepChapterDraftPrompt, buildDeepChapterRevisionPrompt, buildDeepChapterFinalPolishPrompt, buildDeepChapterBriefPrompt, buildDeepChapterExpansionPrompt, buildDeepChapterLengthRewritePrompt, buildDeepChapterContinuationPrompt } from "@/lib/novel/deep-chapter-prompts"
 import { buildHumanWritingDirective, isProseWritingRequest } from "./human-writing"
 import { buildReviewRewritePlanMessages } from "@/lib/review-rewrite-plan"
 
@@ -29,9 +29,32 @@ describe("正文默认真人感写作", () => {
       buildDeepChapterFinalPolishPrompt("上下文", "任务书", "正文", "润色", 1),
       buildDeepChapterExpansionPrompt("上下文", "任务书", "正文", "扩写", 1),
       buildDeepChapterLengthRewritePrompt("上下文", "任务书", "正文", "整理", 1),
+      // 2026-12-26 修复：断点续写是正文阶段，此前是唯一不带技能的正文环节
+      buildDeepChapterContinuationPrompt("上下文", "任务书", "正文", "续写", 1),
     ]
     for (const prompt of prompts) expect(prompt).toContain("Human Writing")
     expect(buildDeepChapterBriefPrompt("上下文", "写作", 1)).not.toContain("Human Writing")
+  })
+  it("小说模式专用规则注入：精选 10.3/10.4/10.5，剔除工程链与固定配额", () => {
+    const directive = buildHumanWritingDirective()
+    // 10.3 人物画像法
+    expect(directive).toContain("人物画像法")
+    // 10.4 小说专用规则
+    expect(directive).toContain("主人公不是移动摄像机")
+    expect(directive).toContain("科技设定后置")
+    // 10.5 四层质量门禁（L1-L4）
+    expect(directive).toContain("四层质量门禁")
+    expect(directive).toContain("活人感终审")
+    expect(directive).toContain("叙事弧线完整")
+    // 10.1/10.2 OpenCode 工程链说明不注入
+    expect(directive).not.toContain("novel-ralph")
+    expect(directive).not.toContain("human-profile")
+    // 对未注入文档的引用不注入
+    expect(directive).not.toContain("novel-writing")
+    // 固定配额不注入（与项目适配边界「不强行加入/不凑数」冲突）
+    expect(directive).not.toContain("每章至少")
+    expect(directive).not.toContain("至少 3 处一句话独立成段")
+    expect(directive).not.toContain("至少 1 次画像法描写")
   })
   it("整文去AI味和选区润色使用同一技能并保留原文", () => {
     for (const messages of [buildDeAiRewriteMessages("原文"), buildPolishSelectionMessages("原文")]) {

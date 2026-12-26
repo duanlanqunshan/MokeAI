@@ -1,10 +1,42 @@
 import skillMarkdown from "./human-writing/SKILL.md?raw"
 
 // 保留原技能资源，仅向模型发送正文文风章节；工程协议、比例示例和固定配额不注入。
-const coreSections = skillMarkdown.split(/(?=^## \d+\.)/m).filter((section) => {
-  const number = Number(section.match(/^## (\d+)\./)?.[1])
-  return [1, 2, 3, 4, 5, 7, 8, 9, 12].includes(number)
-}).join("\n").trim()
+// 2026-12-26 修复（用户核查反馈）：第 10 节「小说模式」此前被整节排除，小说专用规则
+// （人物画像法/主人公不是移动摄像机/科技设定后置/四层质量门禁）全部缺失。现按子节
+// 精选注入：保留 10.3/10.4/10.5；剔除 10.1/10.2 OpenCode 工程链说明（novel-ralph、
+// human-profile.json 配置在应用内无对应机制，其第一人称视角示例还会误导）；并剔除与
+// 「项目适配边界」冲突的固定配额（文化升维每章至少 1 处、独立成段至少 3 处、画像法
+// 至少 1 次）及对未注入文档的引用（novel-writing §0），保持「不强行加入、不机械凑数」。
+const INJECTED_SECTION_NUMBERS = [1, 2, 3, 4, 5, 7, 8, 9, 10, 12]
+
+/** 第 10 节小说模式：只注入对正文生成有直接效力的子节，剔除工程链与固定配额。 */
+function extractNovelModeSection(section: string): string {
+  const subsections = section.split(/(?=^### 10\.)/m).slice(1)
+  const kept = subsections
+    .filter((sub) => /^### 10\.[345]/m.test(sub))
+    .map((sub) => sub
+      .split(/\r?\n/)
+      .filter((line) => !line.includes("每章至少") && !line.includes("novel-writing"))
+      .map((line) => line
+        .replace("；至少 3 处一句话独立成段", "")
+        .replace("；至少 1 次画像法描写；有文化升维", ""))
+      .join("\n")
+      .trimEnd())
+    .join("\n\n")
+    .replace(/\n*-{3,}\s*$/, "")
+    .trim()
+  return kept ? `## 10. 小说模式\n\n${kept}` : ""
+}
+
+const coreSections = skillMarkdown.split(/(?=^## \d+\.)/m)
+  .map((section) => {
+    const number = Number(section.match(/^## (\d+)\./)?.[1])
+    if (number === 10) return extractNovelModeSection(section)
+    return INJECTED_SECTION_NUMBERS.includes(number) ? section.trim() : ""
+  })
+  .filter(Boolean)
+  .join("\n")
+  .trim()
 
 export function buildHumanWritingDirective(customSkill?: string): string {
   const customRules = customSkill?.trim()

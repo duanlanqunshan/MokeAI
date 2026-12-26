@@ -220,6 +220,8 @@ describe("多段生成引擎提示词（2026-11-09 断流续写+两段式）", (
   it("断点续写提示词：断点锚定 + 禁复述 + 物理状态核对 + COMPLETE 哨兵", () => {
     const prompt = buildDeepChapterContinuationPrompt("上下文", "任务书", "……两根手指在断茬", "写第5章", 5)
 
+    // 2026-12-26 修复：断点续写也是正文阶段，必须携带 Human Writing 常驻规则
+    expect(prompt).toContain("Human Writing")
     expect(prompt).toContain("从断点无缝续写")
     expect(prompt).toContain("禁止重复、改写或总结前文")
     expect(prompt).toContain("【物理状态清单】")

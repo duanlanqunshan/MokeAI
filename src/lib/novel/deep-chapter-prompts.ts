@@ -204,6 +204,9 @@ export function buildDeepChapterContinuationPrompt(
   const remainingChars = Math.max(300, lengthSpec.targetChars - currentChars)
   return [
     "你是小说正文断点续写助手。",
+    // 2026-12-26 修复（用户核查反馈）：断点续写是唯一没带 Human Writing 常驻规则的
+    // 正文阶段——长章断流续写出来的段落会与其余正文文风脱节。现与其余正文阶段对齐。
+    buildHumanWritingDirective(),
     modeLine,
     "",
     "硬性要求：",
